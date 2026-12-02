@@ -1,0 +1,5 @@
+{
+  "extends": "astro/tsconfigs/strictest",
+  "compilerOptions": { "types": ["node"], "allowImportingTsExtensions": true, "noEmit": true },
+  "include": [".astro/types.d.ts", "src", "shared", "scripts", "e2e", "tests/unit", "tests/gherkin", "*.config.ts"]
+}

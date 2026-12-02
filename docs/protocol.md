@@ -1,0 +1,64 @@
+# Protocol (v1)
+
+## HTTP
+| Method | Path | Body | Response |
+|---|---|---|---|
+| POST | `/api/rooms` | `{game}` | 201 `{code, hostKey}`; 429; 503 `quota` |
+| GET | `/api/rooms/:code` | | 200 `{game, phase, players, max, locked}`; 404 |
+| GET | `/api/rooms/:code/ws` | upgrade | WebSocket |
+
+## Envelope
+`{ "v": 1, "t": "<type>", "d": { } }`. Keepalive is the plain strings `ping` / `pong`.
+
+## Client to server
+| t | d | Notes |
+|---|---|---|
+| join | `{alias, pronouns?, token?, hostKey?}` | must be first |
+| chat | `{text}` | in garabato also the guess |
+| settings | `{...game settings, locked?}` | host, in waiting |
+| seat | `{seat: number \| null}` | waiting only; take a free seat or `null` to stand up |
+| signal | `{s}` | truco with 4 players, seated, during a hand; ids in `games/truco.md` |
+| start | `{}` | host |
+| action | `{id, rev?, a}` | `a` is game specific; `rev` required for truco and chess |
+| draw | `{ops}` | garabato drawer only; has its own rate limit |
+| rematch | `{}` | all seated players must send it |
+| backToRoom | `{}` | host |
+| claim | `{}` | opponent gone for 60 s |
+| moderate | `{playerId, op: "mute" \| "unmute" \| "kick"}` | host |
+| leave | `{}` | |
+Personal "hide this person" is client-side only and sends nothing.
+
+## Server to client
+| t | d |
+|---|---|
+| welcome | `{playerId, token, room, players, chat, game?}` |
+| room | `{phase, settings, locked, hostId}` |
+| players | `[{id, alias, pronouns, role, seat, connected, muted}]` |
+| chat | `{seq, playerId, alias, text, ts, kind: "user" \| "system"}` |
+| state | `{rev, view}` per recipient |
+| event | `{name, data}` for announcements |
+| signal | `{from, s}` sent to the partner only |
+| draw | `{ops}` relay; `{snapshot}` on join |
+| result | `{winnerIds, reason, scores}` |
+| error | `{code, actionId?}` |
+
+`rev` increases on every state change. Clients ignore older revisions.
+
+Joining takes the first free seat. Lowering `players` turns the extra seats into spectators.
+Truco settings: `{players: 2|4, target: 15|30}`. `start` with empty seats returns `not_enough_players`.
+
+## Error codes
+`bad_message, seat_taken, not_joined, rate_limited, not_host, not_your_turn, illegal_action, stale, not_enough_players, muted, quota`
+
+## Close codes
+| Code | Meaning | Reconnect? |
+|---|---|---|
+| 4000 | kicked | no |
+| 4001 | room not found | no |
+| 4002 | room full or locked | no |
+| 4003 | opened in another tab | no |
+| 4004 | protocol version | reload page |
+| 4008 | rate limit abuse | no |
+| 4009 | room expired | no |
+| other | network | yes: 1, 2, 4, 8, 15 s with jitter; ping every 30 s |
+Unknown rooms are accepted and then closed with 4001, since browsers cannot read a failed upgrade status.

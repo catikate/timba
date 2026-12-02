@@ -1,0 +1,85 @@
+openapi: 3.1.0
+info:
+  title: TIMBA HTTP API
+  version: "1"
+  description: |
+    REST part of the protocol. WebSocket messages are specified in docs/protocol.md.
+    Responses are validated against the zod schemas in shared/protocol.ts by contract tests.
+servers:
+  - url: https://timba.<account>.workers.dev
+paths:
+  /api/rooms:
+    post:
+      summary: Create a room
+      operationId: createRoom
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [game]
+              additionalProperties: false
+              properties:
+                game: { $ref: "#/components/schemas/Game" }
+      responses:
+        "201":
+          description: Room created. hostKey is shown once and never returned again.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, hostKey]
+                properties:
+                  code: { type: string, pattern: "^[A-Z0-9]{6}$" }
+                  hostKey: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { description: Origin not allowed, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: Too many rooms from this client, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Daily quota reached (code quota), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/rooms/{code}:
+    get:
+      summary: Look up a room before joining
+      operationId: getRoom
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string, pattern: "^[A-Z0-9]{6}$" } }
+      responses:
+        "200":
+          description: Public summary. No player tokens, no game state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [game, phase, players, max, locked]
+                properties:
+                  game: { $ref: "#/components/schemas/Game" }
+                  phase: { type: string, enum: [waiting, playing, finished] }
+                  players: { type: integer, minimum: 0 }
+                  max: { type: integer, minimum: 1 }
+                  locked: { type: boolean }
+        "404": { description: Room does not exist or expired, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/rooms/{code}/ws:
+    get:
+      summary: Upgrade to WebSocket (see docs/protocol.md)
+      operationId: roomSocket
+      parameters:
+        - { name: code, in: path, required: true, schema: { type: string } }
+      responses:
+        "101": { description: Switching protocols }
+        "404": { description: Unknown room }
+components:
+  responses:
+    Error:
+      description: Invalid request
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Game:
+      type: string
+      enum: [truco, chess, sudoku, garabato]
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, description: "stable machine code, e.g. bad_request, rate_limited, quota, not_found" }
