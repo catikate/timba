@@ -2,7 +2,7 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "timba",
   "main": "worker/index.ts",
-  // Set to the date of the first deploy (docs/architecture.md).
+  // The date of the first deploy (docs/architecture.md).
   "compatibility_date": "2026-11-29",
   "assets": {
     "directory": "./dist",

@@ -13,8 +13,8 @@ Phase 1 ships the lobby and `/reglas` before rooms exist.
   and no field names, so what is typed cannot be sent.
 
 ## Consequences
-- A React island page has inline scripts and an inline style that this CSP blocks. Phase 2 must add their
-  hashes before `/sala` works. This is a security change that needs the owner's approval.
+- A React island page has inline scripts and an inline style that this CSP blocks. Phase 2 adds their
+  hashes before `/sala` works (`0009-csp-hashes-for-react-islands.md`).
 - `_headers` does not apply to responses built by the Worker. Phase 2 sets headers on API responses in code.
 - A visitor to a phase 1 deploy sees buttons that do nothing.
 
