@@ -105,7 +105,7 @@ export const rules = {
       "Cero odio.",
       "Quien arma la sala puede silenciar, expulsar y cerrarla.",
       "Podés ocultar a alguien solo en tu pantalla.",
-      "No hay cuentas ni plata. La sala se borra cuando queda vacía.",
+      "No hay cuentas ni plata. La sala se borra si queda vacía 30 minutos.",
     ],
   },
 } as const;

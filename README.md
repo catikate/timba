@@ -45,8 +45,8 @@ Changes reach `main` through pull requests with a green CI run.
 ## Operations
 Nothing is deployed yet.
 
-- **Deploy:** `npm run build`, then `npx wrangler deploy`, then `npm run smoke -- <url>`. Set
-  `compatibility_date` in `wrangler.jsonc` to the date of the first deploy.
+- **Deploy:** `npm run build`, then `npx wrangler deploy`, then `npm run smoke -- <url>`. Deploy only
+  from an up-to-date `main`.
 - **Roll back:** `npx wrangler rollback`, or deploy the previous commit again.
 - **Quotas (free plan):** the figures are in `docs/architecture.md` and must be re-verified before launch.
   When a daily limit is reached, calls fail until it resets. Rooms will answer with the code `quota`.
