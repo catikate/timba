@@ -17,6 +17,7 @@ so be honest about what went wrong.
 | 2026-12-03 | 1.4 `/reglas` states the 30 minute expiry. Accept: `e2e/reglas.spec.ts`. | `architecture.md` Room lifecycle, `design/reglas.html` | Nothing new; the mockup wording was imprecise and had been copied as is. | Agent compared the copy with the spec and asked. | Say 30 minutes. |
 | 2026-12-03 | 1.5 Prepare the first deploy; record the CSP decision (ADR 0009). Accept: gates and `wrangler deploy --dry-run` pass with the new compatibility date. | `architecture.md`, ADR 0008 | Earlier called the inline code "React's code"; it is Astro's island startup code. | Inspecting the built page before explaining it to the owner. | Deploy; CSP by hash. |
 | 2026-12-03 | 1.5a Repair the deploy preparation pull request. Accept: the branch contains the new date and the new copy. | PR #4 | A failed branch delete skipped the rest of the command: the pull request lacked the date and #3, with green CI. | Reading the command output, then checking the branch contents. | |
+| 2026-12-03 | 1.6 First deploy. Accept: smoke test green on the live URL; both pages load with no errors or third-party requests. | `README.md` Operations, `engineering.md` section 6 | The first live browser check timed out. | Timing with and without DNS: the local lookup of the new name was slow, the site was not. | Merge #4 and deploy. |
 
 ## Per phase retrospective
 Write after each phase: what worked, what to change in `AGENTS.md`, which tests would have caught the problems earlier.
@@ -28,8 +29,11 @@ Write after each phase: what worked, what to change in `AGENTS.md`, which tests 
 - Not covered: lint has only the TypeScript and Astro rule sets (no `@eslint/js`, which was not approved).
   Added on 2026-12-03 after approval.
 
-### Phase 1 (before the first deploy)
+### Phase 1
 - Worked: automated checks for contrast, target size, third-party requests and CSP errors on every page.
 - Missed by tests: visual differences from the mockups. Compare screenshots for every UI task.
 - Check that each new test fails first: one passed vacuously.
-- Pending: first deploy and smoke test on the live URL.
+- Deployed 2026-12-03; smoke test green. No real play session yet, since there are no rooms.
+- Stacked pull requests caused one merge into the wrong branch; point pull requests at `main`.
+- Do not chain destructive and later steps with `&&` and trust green CI: check what the branch contains.
+- Not done: deploy job on merge to `main` (needs a Cloudflare API token as a repository secret).

@@ -43,7 +43,7 @@ npm run smoke -- <url>        # after a deploy
 Changes reach `main` through pull requests with a green CI run.
 
 ## Operations
-Nothing is deployed yet.
+First deployed on 2026-12-03 to a `*.workers.dev` address (lobby and rules page). Deploys are manual.
 
 - **Deploy:** `npm run build`, then `npx wrangler deploy`, then `npm run smoke -- <url>`. Deploy only
   from an up-to-date `main`.
