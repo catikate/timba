@@ -14,6 +14,7 @@ so be honest about what went wrong.
 | 2026-12-03 | 1.1 Tokens, self-hosted fonts, static lobby. Accept: `e2e/lobby.spec.ts`, `tests/unit/tokens.test.ts`, screenshots against `design/lobby.html`. | `frontend.md`, `design/lobby.html` | Footer spacing and input height differed from the mockup with all tests green. A font test passed without any font declared. | Screenshot comparison; reading the red run. | Lobby without React and without chat; ad copy kept. |
 | 2026-12-03 | 1.2 `/reglas`. Accept: `e2e/reglas.spec.ts`. | `frontend.md`, `design/reglas.html`, `games/*.md` | Header slightly tighter than the mockup. | Screenshot comparison. | |
 | 2026-12-03 | 1.3 Security headers and smoke check. Accept: smoke unit tests; the same check passes against `wrangler dev`. | `architecture.md` Safety | Non-null assertions in a test again. | `npm run lint`. | |
+| 2026-12-03 | 1.4 `/reglas` states the 30 minute expiry. Accept: `e2e/reglas.spec.ts`. | `architecture.md` Room lifecycle, `design/reglas.html` | Nothing new; the mockup wording was imprecise and had been copied as is. | Agent compared the copy with the spec and asked. | Say 30 minutes. |
 
 ## Per phase retrospective
 Write after each phase: what worked, what to change in `AGENTS.md`, which tests would have caught the problems earlier.
