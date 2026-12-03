@@ -1,15 +1,75 @@
 ---
-// Placeholder for the empty app; the lobby from design/lobby.html is built in phase 1.
+import EntryCoupon from "../components/lobby/EntryCoupon.astro";
+import Footer from "../components/lobby/Footer.astro";
+import GameCard from "../components/lobby/GameCard.astro";
+import Logo from "../components/lobby/Logo.astro";
+import MiniAd from "../components/lobby/MiniAd.astro";
+import Starburst from "../components/lobby/Starburst.astro";
+import { lobby } from "../i18n/es-AR";
+import Base from "../layouts/Base.astro";
+
+const games = ["truco", "chess", "sudoku", "garabato"] as const;
 ---
 
-<!doctype html>
-<html lang="es-AR">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>TIMBA</title>
-  </head>
-  <body>
-    <h1>TIMBA</h1>
-  </body>
-</html>
+<Base title={lobby.title}>
+  <div class="page">
+    <header><Logo /></header>
+    <main>
+      <div class="games">
+        {games.map((game) => <GameCard game={game} {...lobby.games[game]} />)}
+      </div>
+      <aside aria-label={lobby.adsLabel}>
+        <div class="ads">
+          {lobby.ads.map((ad) => <MiniAd {...ad} />)}
+        </div>
+      </aside>
+    </main>
+    <EntryCoupon />
+    <Starburst />
+    <p class="note">{lobby.note} <a href="/reglas">{lobby.rulesLink}</a></p>
+  </div>
+  <Footer />
+</Base>
+
+<style>
+  .page {
+    display: flex;
+    max-width: 1148px;
+    flex-direction: column;
+    gap: 56px;
+    margin: 0 auto;
+    padding: 40px 24px 0;
+  }
+  main {
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+  }
+  .games {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+    gap: 32px;
+  }
+  aside {
+    margin-top: 24px;
+    padding-top: 3px;
+    border-top: 5px solid var(--ink);
+  }
+  .ads {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+    border-top: 1px solid var(--ink);
+    border-left: 1px solid var(--ink);
+    background: var(--card);
+  }
+  .note {
+    font-size: 14px;
+    text-align: center;
+  }
+  .note a {
+    display: inline-block;
+    min-height: 44px;
+    padding: 12px 4px;
+    font-weight: 700;
+  }
+</style>

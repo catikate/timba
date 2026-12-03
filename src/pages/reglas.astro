@@ -1,0 +1,144 @@
+---
+import { rules } from "../i18n/es-AR";
+import Base from "../layouts/Base.astro";
+
+const sections = [...rules.games, rules.room];
+---
+
+<Base title={rules.pageTitle}>
+  <div class="page">
+    <header>
+      <a class="home" href="/">{rules.home}</a>
+      <h1>{rules.title}</h1>
+    </header>
+    <nav>
+      {sections.map((section) => <a class="button" href={`#${section.id}`}>{section.nav}</a>)}
+    </nav>
+    <main>
+      {
+        rules.games.map((game) => (
+          <section id={game.id}>
+            <h2>{game.title}</h2>
+            <ul>
+              {game.items.map((item) => (
+                <li>{item}</li>
+              ))}
+            </ul>
+          </section>
+        ))
+      }
+    </main>
+    <section id={rules.room.id}>
+      <h2>{rules.room.title}</h2>
+      <ul>
+        {rules.room.items.map((item) => <li>{item}</li>)}
+      </ul>
+    </section>
+    <div class="back"><a class="button" href="/">{rules.back}</a></div>
+  </div>
+</Base>
+
+<style>
+  .page {
+    display: flex;
+    max-width: 1048px;
+    flex-direction: column;
+    gap: 32px;
+    margin: 0 auto;
+    padding: 40px 24px 64px;
+    font-size: 20px;
+    line-height: 1.4;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+  }
+  .home {
+    padding: 4px 18px;
+    background: var(--red);
+    color: #fff;
+    font: 44px / normal "Racing Sans One", sans-serif;
+    text-decoration: none;
+    text-shadow: 3px 3px 0 var(--ink);
+  }
+  h1 {
+    font: 400 clamp(40px, 11vw, 60px) / normal var(--font-display);
+    text-transform: uppercase;
+  }
+  nav,
+  .back {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+  }
+  .button {
+    display: inline-flex;
+    min-height: 48px;
+    align-items: center;
+    padding: 0 18px;
+    border: 3px solid var(--ink);
+    background: var(--card);
+    color: var(--ink);
+    font: 20px var(--font-display);
+    text-decoration: none;
+    text-transform: uppercase;
+  }
+  .back .button {
+    background: var(--yellow);
+    font-size: 22px;
+  }
+  main {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    gap: 32px;
+  }
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 28px;
+    border: 3px solid var(--ink);
+    background: var(--card);
+  }
+  main section {
+    box-shadow: 6px 6px 0 var(--ink);
+  }
+  ul {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding-left: 20px;
+  }
+  h2 {
+    font: 400 40px var(--font-display);
+    text-transform: uppercase;
+  }
+  #truco h2 {
+    color: var(--red);
+    font: 400 52px "Rubik Distressed", sans-serif;
+  }
+  #ajedrez h2 {
+    font: 900 44px var(--font-serif);
+  }
+  #sudoku h2 {
+    color: var(--purple);
+    font: 900 36px "Orbitron", sans-serif;
+  }
+  #garabato h2 {
+    color: var(--blue);
+    font: 400 44px "Knewave", sans-serif;
+    text-transform: none;
+  }
+  #sala {
+    background: var(--purple);
+    color: #fff;
+  }
+  #sala h2 {
+    color: var(--yellow);
+  }
+</style>

@@ -30,6 +30,7 @@ worker/games/words.es.ts                        must never reach the client bund
 shared/protocol.ts       types + zod schemas
 shared/rules/            pure functions, no platform APIs
 src/pages, src/components, src/styles, src/i18n
+public/_headers          CSP and security headers for static files
 scripts/                 bundle budget and smoke check
 tests/{unit,gherkin,contract,room}, e2e/
 ```
