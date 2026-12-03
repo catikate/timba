@@ -6,14 +6,27 @@
     "node": ">=24.16.0"
   },
   "dependencies": {
-    "astro": "^7.4.14"
+    "@astrojs/react": "^7.1.9",
+    "@fontsource/anton": "^5.3.0",
+    "@fontsource/archivo-narrow": "^5.3.0",
+    "@fontsource/knewave": "^5.3.0",
+    "@fontsource/orbitron": "^5.3.0",
+    "@fontsource/playfair-display": "^5.3.0",
+    "@fontsource/racing-sans-one": "^5.3.0",
+    "@fontsource/rubik-distressed": "^5.3.0",
+    "astro": "^7.4.14",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@amiceli/vitest-cucumber": "^8.0.1",
     "@astrojs/check": "^0.9.12",
     "@cloudflare/vitest-plugin": "^1.10.2",
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.2",
     "@types/node": "^24.19.4",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "eslint": "^10.16.0",
     "eslint-plugin-astro": "^3.2.3",
     "tsx": "^4.23.15",

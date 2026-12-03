@@ -1,8 +1,10 @@
+import js from "@eslint/js";
 import eslintPluginAstro from "eslint-plugin-astro";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   { ignores: ["dist/", ".astro/", ".wrangler/", "test-results/", "playwright-report/", "worker-configuration.d.ts"] },
+  js.configs.recommended,
   ...tseslint.configs.strict,
   ...eslintPluginAstro.configs.recommended,
   {

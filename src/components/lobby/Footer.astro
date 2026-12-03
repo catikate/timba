@@ -1,0 +1,19 @@
+---
+import { lobby } from "../../i18n/es-AR";
+---
+
+<footer>{lobby.footer.map((line, i) => [i > 0 && <br />, line])}</footer>
+
+<style>
+  footer {
+    margin: 56px 24px 64px;
+    padding: 32px 16px;
+    background: var(--purple);
+    /* The mockup uses ink on purple, which fails AA contrast. */
+    color: var(--card);
+    font: 900 clamp(26px, 4.5vw, 52px) / 1.1 var(--font-serif);
+    text-align: center;
+    text-transform: uppercase;
+    overflow-wrap: break-word;
+  }
+</style>

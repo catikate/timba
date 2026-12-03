@@ -10,6 +10,10 @@ so be honest about what went wrong.
 | 2026-12-02 | 0.3 Bundle budget and smoke scripts. Accept: unit tests; oversized build fails. | `frontend.md` Budgets | A non-null assertion in a test. | `npm run lint`. | |
 | 2026-12-02 | 0.4 Blank home page and Playwright. Accept: `e2e/home.spec.ts`. | `frontend.md` Routes | Server readiness check on a URL that answered 404, so the red run timed out instead of failing the test. | Running the test before the page existed. | |
 | 2026-12-02 | 0.5 CI, `CLAUDE.md`, ADRs 0001-0003. Accept: CI green on GitHub. | `engineering.md` sections 1 and 5 | | | Public repository. |
+| 2026-12-03 | 1.0 Record owner decisions (ADRs 0004-0007), protect `main`, add `@eslint/js`. Accept: a core rule violation fails lint; CI green on the pull request. | Owner message, `engineering.md`, `frontend.md` | The ad copy decision arrived as an unfilled list of options. | Agent noticed the placeholder and asked instead of picking. | PRs only; lobby without React; no lobby chat; keep "Travos campeones". |
+| 2026-12-03 | 1.1 Tokens, self-hosted fonts, static lobby. Accept: `e2e/lobby.spec.ts`, `tests/unit/tokens.test.ts`, screenshots against `design/lobby.html`. | `frontend.md`, `design/lobby.html` | Footer spacing and input height differed from the mockup with all tests green. A font test passed without any font declared. | Screenshot comparison; reading the red run. | Lobby without React and without chat; ad copy kept. |
+| 2026-12-03 | 1.2 `/reglas`. Accept: `e2e/reglas.spec.ts`. | `frontend.md`, `design/reglas.html`, `games/*.md` | Header slightly tighter than the mockup. | Screenshot comparison. | |
+| 2026-12-03 | 1.3 Security headers and smoke check. Accept: smoke unit tests; the same check passes against `wrangler dev`. | `architecture.md` Safety | Non-null assertions in a test again. | `npm run lint`. | |
 
 ## Per phase retrospective
 Write after each phase: what worked, what to change in `AGENTS.md`, which tests would have caught the problems earlier.
@@ -19,3 +23,10 @@ Write after each phase: what worked, what to change in `AGENTS.md`, which tests 
 - Change: when proposing a dependency, read its current official docs, not only npm versions.
 - `AGENTS.md`: `npm test` now includes contract and room tests; without that no gate ran them.
 - Not covered: lint has only the TypeScript and Astro rule sets (no `@eslint/js`, which was not approved).
+  Added on 2026-12-03 after approval.
+
+### Phase 1 (before the first deploy)
+- Worked: automated checks for contrast, target size, third-party requests and CSP errors on every page.
+- Missed by tests: visual differences from the mockups. Compare screenshots for every UI task.
+- Check that each new test fails first: one passed vacuously.
+- Pending: first deploy and smoke test on the live URL.
