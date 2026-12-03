@@ -19,3 +19,10 @@ test("goes back to the lobby", async ({ page }) => {
 
   await expect(page.getByRole("heading", { level: 1, name: "Timba" })).toBeVisible();
 });
+
+test("says when an empty room is deleted", async ({ page }) => {
+  await page.goto("/reglas");
+
+  // docs/architecture.md, "Room lifecycle": rooms expire after 30 minutes without connections.
+  await expect(page.locator("#sala")).toContainText("La sala se borra si queda vacía 30 minutos.");
+});

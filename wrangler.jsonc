@@ -3,7 +3,7 @@
   "name": "timba",
   "main": "worker/index.ts",
   // The date of the first deploy (docs/architecture.md).
-  "compatibility_date": "2026-11-29",
+  "compatibility_date": "2026-12-03",
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
