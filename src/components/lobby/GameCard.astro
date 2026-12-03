@@ -1,0 +1,159 @@
+---
+// The only large, colourful blocks with a button (docs/frontend.md, "Lobby hierarchy").
+// Buttons do nothing until rooms exist (phase 2).
+interface Props {
+  game: "truco" | "chess" | "sudoku" | "garabato";
+  title: readonly string[];
+  tagline: string;
+  button: string;
+  kicker?: string;
+  quote?: string;
+  photo?: string;
+  shout?: string;
+}
+const { game, title, tagline, button, kicker, quote, photo, shout } = Astro.props;
+---
+
+<article class={game}>
+  {quote && <p class="quote">{quote}</p>}
+  {kicker && <p class="kicker">{kicker}</p>}
+  <h2>{title.map((line, i) => [i > 0 && <br />, line])}</h2>
+  <p class="tagline">{tagline}</p>
+  {
+    photo && (
+      <div class="photo">
+        <span>{photo}</span>
+      </div>
+    )
+  }
+  {shout && <p class="shout">{shout}</p>}
+  <button type="button">{button}</button>
+</article>
+
+<style>
+  article {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 22px;
+    border: 2px solid var(--ink);
+    text-align: center;
+    text-transform: uppercase;
+  }
+  h2 {
+    font-weight: 400;
+  }
+  .tagline {
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.02;
+  }
+  button {
+    width: 100%;
+    min-height: 46px;
+    margin-top: auto;
+    border: 3px solid var(--ink);
+    font: 30px/1.1 var(--font-display);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+
+  .truco {
+    background: var(--ink);
+    color: #fff;
+  }
+  .truco h2 {
+    font: 400 52px/1.05 "Rubik Distressed", sans-serif;
+    color: var(--yellow);
+  }
+  .truco button {
+    background: var(--yellow);
+    color: var(--ink);
+  }
+  .photo {
+    display: flex;
+    height: 150px;
+    align-items: center;
+    justify-content: center;
+    background:
+      radial-gradient(#555 30%, transparent 34%) 0 0 / 5px 5px,
+      linear-gradient(160deg, #eee, #777);
+  }
+  .photo span {
+    padding: 3px 8px;
+    background: var(--card);
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .shout {
+    font: 28px/1.02 var(--font-display);
+    text-shadow: 3px 3px 0 var(--ink);
+  }
+
+  .chess {
+    background: var(--card);
+    color: var(--ink);
+  }
+  .kicker {
+    font: 900 24px/1.02 var(--font-serif);
+  }
+  .chess h2 {
+    display: flex;
+    justify-content: center;
+    padding: 10px 0;
+    font: 900 56px/1.2 var(--font-serif);
+    color: #fff;
+    -webkit-text-stroke: 2px var(--ink);
+    text-shadow: 4px 4px 0 var(--red);
+    transform: scale(0.7, 1.3);
+    white-space: nowrap;
+  }
+  .chess button {
+    background: var(--ink);
+    color: #fff;
+  }
+
+  .sudoku {
+    background: var(--blue);
+    color: #fff;
+  }
+  .sudoku h2 {
+    font: 900 30px/1.25 "Orbitron", sans-serif;
+    color: var(--night);
+    -webkit-text-stroke: 1.5px #ffb27a;
+    text-shadow: 0 0 8px #ff6a3d;
+  }
+  .sudoku button {
+    background: var(--pink);
+    color: var(--ink);
+  }
+
+  .garabato {
+    background: var(--red);
+    color: #fff;
+  }
+  .quote {
+    padding: 20px 14px;
+    border-radius: 50%;
+    background: var(--card);
+    color: var(--ink);
+    font: italic 900 19px/1.15 var(--font-serif);
+    text-transform: none;
+  }
+  .garabato h2 {
+    font: 400 38px/1.2 "Knewave", sans-serif;
+    color: var(--yellow);
+    text-shadow: 3px 3px 0 var(--ink);
+    transform: rotate(-5deg);
+  }
+  .garabato .tagline {
+    font-size: 20px;
+  }
+  .garabato button {
+    background: var(--yellow);
+    color: var(--ink);
+  }
+</style>

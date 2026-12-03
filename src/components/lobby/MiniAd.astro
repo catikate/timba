@@ -1,0 +1,93 @@
+---
+// Decorative classified ad: not a link, no button.
+interface Props {
+  style: "plain" | "boxed" | "photo" | "dark" | "serif" | "yellow";
+  title: readonly string[];
+  text?: string;
+  footer?: string;
+  photo?: string;
+}
+const { style, title, text, footer, photo } = Astro.props;
+---
+
+<article class={style}>
+  {
+    photo && (
+      <div class="clipping">
+        <span>{photo}</span>
+      </div>
+    )
+  }
+  <h3>{title.map((line, i) => [i > 0 && <br />, line])}</h3>
+  {text && <p class="text">{text}</p>}
+  {footer && <p class="footer">{footer}</p>}
+</article>
+
+<style>
+  article {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px;
+    border-right: 1px solid var(--ink);
+    border-bottom: 1px solid var(--ink);
+  }
+  h3 {
+    font: 400 17px/1.15 var(--font-display);
+    text-transform: uppercase;
+  }
+  .text {
+    font-size: 15px;
+    line-height: 1.25;
+  }
+  .footer {
+    margin-top: auto;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.2;
+    text-transform: uppercase;
+  }
+  .plain .footer {
+    color: var(--red);
+  }
+  .boxed {
+    justify-content: center;
+    padding: 14px 10px;
+    outline: 3px double var(--ink);
+    outline-offset: -6px;
+    text-align: center;
+  }
+  .photo h3 {
+    font: italic 900 17px/1.15 var(--font-serif);
+  }
+  .serif h3 {
+    font: 900 17px/1.15 var(--font-serif);
+  }
+  .dark {
+    background: var(--ink);
+    color: #fff;
+  }
+  .dark h3 {
+    color: var(--yellow);
+  }
+  .yellow {
+    background: var(--yellow);
+  }
+  .clipping {
+    display: flex;
+    height: 48px;
+    align-items: center;
+    justify-content: center;
+    background:
+      radial-gradient(#555 30%, transparent 34%) 0 0 / 4px 4px,
+      linear-gradient(160deg, #eee, #777);
+  }
+  .clipping span {
+    padding: 1px 5px;
+    background: var(--card);
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+</style>

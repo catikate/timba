@@ -1,0 +1,18 @@
+/* docs/frontend.md, "Design tokens". */
+:root {
+  --paper: #e9e5da;
+  --card: #fbf8ef;
+  --ink: #111;
+  --red: #d3121f;
+  --yellow: #ffe500;
+  --blue: #1668c9;
+  --pink: #f25c9c;
+  --purple: #8a1c7c;
+  --lilac: #c77ad6;
+  --night: #140f1c;
+  --orange: #f0a35a;
+
+  --font-display: "Anton", sans-serif;
+  --font-text: "Archivo Narrow", sans-serif;
+  --font-serif: "Playfair Display", serif;
+}

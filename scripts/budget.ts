@@ -5,7 +5,7 @@ const KB = 1024;
 const results = checkBudgets("dist", [
   { name: "lobby", html: "index.html", maxBytes: 15 * KB, required: true },
   // Make this required once /sala exists (phase 2).
-  { name: "room", html: "sala/index.html", maxBytes: 140 * KB, required: false },
+  { name: "room", html: "sala.html", maxBytes: 140 * KB, required: false },
 ]);
 
 for (const { name, status, bytes, maxBytes } of results) {

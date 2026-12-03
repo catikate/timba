@@ -1,0 +1,57 @@
+# TIMBA
+
+A portfolio project: a queer-focused web app with online games (Argentine Truco, chess, co-op sudoku and a
+draw-and-guess game) and room chat. No money, no betting, no accounts. The UI is in Rioplatense Spanish.
+
+It is also an example of building software with AI agents: behaviour is specified in `docs/`, rules for
+agents are in `AGENTS.md`, and `docs/ai-log.md` records what the agents got wrong.
+
+## Status
+| Done | Not built yet |
+|---|---|
+| Quality gates and CI; static lobby; rules page; security headers | Rooms, chat, moderation and all four games |
+
+The lobby buttons and the entry form do nothing yet. Phases are listed in `docs/plan.md`.
+
+## Stack
+Astro (static), React for the room app only, TypeScript, one Cloudflare Worker with Durable Objects, all on
+the Cloudflare free plan.
+
+## Run it
+Needs the Node version in `.nvmrc`.
+
+```sh
+nvm use
+npm ci
+npm run build && npx wrangler dev    # the site as deployed, on http://localhost:8787
+```
+
+For hot reload, run `npx wrangler dev` and `npm run dev` side by side. Vite proxies `/api` to Wrangler.
+
+## Check it
+```sh
+npm run typecheck
+npm run lint
+npm test                      # unit, Gherkin, contract and room tests
+npm run build
+npm run budget                # JavaScript size limits
+npx playwright install chromium   # once
+npm run e2e                   # needs a build
+npm run smoke -- <url>        # after a deploy
+```
+
+Changes reach `main` through pull requests with a green CI run.
+
+## Operations
+Nothing is deployed yet.
+
+- **Deploy:** `npm run build`, then `npx wrangler deploy`, then `npm run smoke -- <url>`. Set
+  `compatibility_date` in `wrangler.jsonc` to the date of the first deploy.
+- **Roll back:** `npx wrangler rollback`, or deploy the previous commit again.
+- **Quotas (free plan):** the figures are in `docs/architecture.md` and must be re-verified before launch.
+  When a daily limit is reached, calls fail until it resets. Rooms will answer with the code `quota`.
+
+## Moderation and its gaps (planned for rooms)
+The host will be able to mute, kick and lock the room, and anyone can hide a person on their own screen.
+There are no accounts, so **a kicked person can come back with a new session**. Locking the room is the way
+to stop that. There is no central moderation team.

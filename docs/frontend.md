@@ -77,7 +77,8 @@ paper #e9e5da, card #fbf8ef, ink #111, red #d3121f, yellow #ffe500, blue #1668c9
 purple #8a1c7c, lilac #c77ad6, night #140f1c, orange #f0a35a.
 Fonts (self-hosted): Anton, Archivo Narrow, Racing Sans One, Rubik Distressed, Playfair Display 900,
 Orbitron 900, Knewave. Load a game's font only in its room.
-Verify AA contrast for every text and background pair and adjust shades where needed.
+Verify AA contrast for every text and background pair and adjust shades where needed (`e2e/quality.spec.ts`).
+Adjusted from the mockups so far: lobby footer text is card on purple (ink fails AA); input placeholders are #595959.
 
 ## Motion
 Card deal and call announcements. No shine or sweep overlay on the lobby. All off with `prefers-reduced-motion`.
