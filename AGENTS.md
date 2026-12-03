@@ -16,6 +16,8 @@ Specs in `docs/` are the contract. Order: `docs/games/*.md` and `docs/protocol.m
 5. Update the spec if behaviour changed, and add an entry to `docs/ai-log.md`.
 6. Stop. One task per change; no drive-by refactors.
 
+Work on a branch and open a pull request. Never push to `main`; the owner merges.
+
 ## Gates (must pass before saying "done")
 `npm run typecheck` · `npm run lint` · `npm test` (unit, Gherkin, contract, room) · `npm run build` · `npm run budget`
 (bundle sizes) · `npm run e2e` when UI or protocol changed. Commands are defined in phase 0; do not invent others.

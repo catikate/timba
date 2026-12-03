@@ -66,7 +66,8 @@ Where human judgment is required (decided by the owner, not the agent):
 ## 5. Quality gates and CI
 GitHub Actions on every push and pull request: install, typecheck, lint, tests (unit, Gherkin, contract, room),
 build, bundle budget, Playwright. A merge to `main` runs the same gates and then deploys with Wrangler using a scoped
-API token stored as a repository secret. Branch protection requires green gates.
+API token stored as a repository secret. Branch protection requires green gates, and changes reach `main`
+only through pull requests (`adr/0004-pull-requests-and-branch-protection.md`).
 
 ## 6. From problem to production
 - Definition of done includes: deployed, smoke test green on the live URL, and one real session played.
@@ -79,7 +80,8 @@ API token stored as a repository secret. Branch protection requires green gates.
 ## 7. Backend and frontend stack
 - Language: TypeScript everywhere, strict. Node (current LTS) runs the toolchain, tests, simulations and smoke
   scripts; the production runtime is Cloudflare Workers.
-- Frontend: Astro with React islands for the lobby form and the room app. Lobby ships almost no JavaScript.
+- Frontend: Astro. The lobby form is plain TypeScript; React is used only in the room app, as an island.
+  The lobby ships almost no JavaScript.
 - API: small REST surface plus WebSocket, documented in OpenAPI.
 - Not used and why: AWS, NestJS and Next.js. The project is fixed to the Cloudflare free plan and a static-first
   frontend. The same engine in `shared/` could be hosted elsewhere; that is out of scope here.

@@ -45,6 +45,7 @@ word list absent from `dist/`; no explicit content; README explains limits and m
 13. If a player is gone for 60 s, the other team may claim the match.
 14. The nine signals in `games/truco.md`; opponents cannot intercept them.
 15. React islands instead of Preact (more standard, larger bundle; budget raised to 140 KB for the room).
+    React is only in the room app; the lobby uses plain TypeScript and keeps its 15 KB budget.
 16. No AWS, NestJS or Next.js: the project stays on the Cloudflare free plan with a static Astro frontend.
 17. Every phase appends to `ai-log.md` and ends with a short retrospective.
 

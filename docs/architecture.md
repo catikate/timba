@@ -17,7 +17,7 @@ astro, react, react-dom, @astrojs/react, chess.js, zod, @fontsource packages for
 Client state: a small store read with React `useSyncExternalStore`; no state library.
 Dev: typescript, wrangler, vitest, fast-check, @amiceli/vitest-cucumber (Gherkin), @cloudflare/vitest-plugin
 (Workers runtime tests), @playwright/test, eslint, typescript-eslint, eslint-plugin-astro, @astrojs/check,
-@types/node, @types/react, @types/react-dom, tsx (Node scripts). Versions: `adr/0003-toolchain-versions.md`.
+@eslint/js, @types/node, @types/react, @types/react-dom, tsx (Node scripts). Versions: `adr/0003-toolchain-versions.md`.
 Process and quality gates: see `engineering.md` and `AGENTS.md`.
 
 ## Layout

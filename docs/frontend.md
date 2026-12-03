@@ -3,7 +3,7 @@
 ## Routes (all static)
 | Path | Content |
 |---|---|
-| `/` | lobby; one small island for create and join |
+| `/` | lobby; a small plain TypeScript script for create and join (no React), no chat |
 | `/sala#CODE` | room app, `<RoomApp client:only="react" />` |
 | `/reglas` | house rules and how to play each game |
 | `/404` | not found |
