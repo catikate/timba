@@ -115,6 +115,7 @@ Heavy work (sudoku generation) runs inside the Room, never in the Worker. Exceed
 - Per socket: chat 5 per 5 s, 10 in garabato (300 chars), actions 20 per 5 s, stroke messages 20 per s,
   truco signals 3 per 5 s.
 - Room creation: 10 per 10 min per SHA-256(IP + IP_SALT), in the Limiter; delete its data by alarm.
+  Only valid requests count. Without `IP_SALT`, creation answers 503 `unavailable`.
 - Tokens and the host key: random 128 bit, store only the hash. Kick rejects the token. A kicked person can still return with a
   fresh session, so the host can also lock the room. State this limit in the README.
 - Render user text as text only. CSP and security headers via `public/_headers`. Never log message content.

@@ -36,7 +36,7 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "403": { description: "Origin missing or not allowed (code forbidden_origin)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "429": { description: Too many rooms from this client, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "503": { description: "Daily quota reached (code quota) or no free room code (code unavailable)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: "Daily quota reached (code quota) or rooms cannot be created: no free code or no IP_SALT (code unavailable)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /api/rooms/{code}:
     get:
       summary: Look up a room before joining
