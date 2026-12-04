@@ -96,7 +96,8 @@ export class Room extends DurableObject<Env> {
   }
 
   override async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    if (!this.exists()) return;
+    // A socket the room has closed (replaced, left) may still deliver messages; they cannot be answered.
+    if (!this.exists() || ws.readyState !== WebSocket.OPEN) return;
     const message = parseMessage(raw);
     if (message === "bad_version") return ws.close(4004);
     if (message === "bad_message") return send(ws, { t: "error", d: { code: "bad_message" } });
@@ -148,8 +149,9 @@ export class Room extends DurableObject<Env> {
     const pronouns = cleanPronouns(data.pronouns ?? "");
     if (alias === null || pronouns === null) return send(ws, { t: "error", d: { code: "bad_message" } });
 
-    const token = randomToken();
-    const tokenHash = await sha256Hex(token);
+    const returningHash = data.token ? await sha256Hex(data.token) : null;
+    const freshToken = randomToken();
+    const freshHash = await sha256Hex(freshToken);
     const offeredHostHash = data.hostKey ? await sha256Hex(data.hostKey) : null;
 
     // No await from here to the last write: other messages are handled while hashing, so check again.
@@ -157,27 +159,19 @@ export class Room extends DurableObject<Env> {
     const { socketId, playerId: joined } = attachmentOf(ws);
     if (joined) return send(ws, { t: "error", d: { code: "bad_message" } });
 
-    const meta = this.meta();
-    const others = this.players();
-    const game = meta.get("game") as Game; // written by init from a validated value
-    const settings = JSON.parse(meta.get("settings") ?? "{}") as { players?: number };
-    const seats = game === "truco" ? (settings.players ?? 2) : SEATS[game];
-    const seat = Array.from({ length: seats }, (_, i) => i).find((i) => others.every((other) => other.seat !== i));
-    const isHost = offeredHostHash !== null && offeredHostHash === meta.get("hostKeyHash");
-    const playerId = randomToken();
+    const known = returningHash === null ? undefined : this.playerByToken(returningHash);
+    // A returning player keeps the stored name and seat.
+    const playerId = known ?? this.addPlayer(alias, pronouns, freshHash);
+    const token = known && data.token ? data.token : freshToken;
+    if (known) this.takeOver(known);
 
-    this.ctx.storage.sql.exec(
-      "INSERT INTO players (id, token_hash, alias, pronouns, role, seat, joined_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      playerId,
-      tokenHash,
-      uniqueAlias(alias, others.map((other) => other.alias)),
-      pronouns,
-      isHost ? "host" : "guest",
-      seat ?? null,
-      Date.now(),
-    );
-    if (isHost) {
-      this.setMeta("hostId", playerId);
+    const meta = this.meta();
+    const claimsKey = offeredHostHash !== null && offeredHostHash === meta.get("hostKeyHash");
+    // Once the creator has had the role, a room without a host gives it to whoever arrives.
+    const orphaned = !meta.has("hostKeyHash") && !meta.get("hostId");
+    const becomesHost = claimsKey || orphaned;
+    if (becomesHost) {
+      this.makeHost(playerId);
       // The host key works once.
       this.ctx.storage.sql.exec("DELETE FROM meta WHERE key = 'hostKeyHash'");
     }
@@ -188,9 +182,53 @@ export class Room extends DurableObject<Env> {
     const room = this.state();
     const players = this.players();
     send(ws, { t: "welcome", d: { playerId, token, room, players, chat: [] } });
-    if (isHost) this.broadcast({ t: "room", d: room }, ws);
+    if (becomesHost) this.broadcast({ t: "room", d: room }, ws);
     this.broadcast({ t: "players", d: players }, ws);
     await this.scheduleAlarm();
+  }
+
+  private playerByToken(tokenHash: string): string | undefined {
+    return this.ctx.storage.sql.exec<{ id: string }>("SELECT id FROM players WHERE token_hash = ?", tokenHash).toArray()[0]
+      ?.id;
+  }
+
+  // Takes the first free seat.
+  private addPlayer(alias: string, pronouns: string, tokenHash: string): string {
+    const meta = this.meta();
+    const others = this.players();
+    const game = meta.get("game") as Game; // written by init from a validated value
+    const settings = JSON.parse(meta.get("settings") ?? "{}") as { players?: number };
+    const seats = game === "truco" ? (settings.players ?? 2) : SEATS[game];
+    const seat = Array.from({ length: seats }, (_, i) => i).find((i) => others.every((other) => other.seat !== i));
+    const playerId = randomToken();
+    this.ctx.storage.sql.exec(
+      "INSERT INTO players (id, token_hash, alias, pronouns, role, seat, joined_at) VALUES (?, ?, ?, ?, 'guest', ?, ?)",
+      playerId,
+      tokenHash,
+      uniqueAlias(alias, others.map((other) => other.alias)),
+      pronouns,
+      seat ?? null,
+      Date.now(),
+    );
+    return playerId;
+  }
+
+  // The player has a new connection: close any older one and cancel their removal.
+  private takeOver(playerId: string): void {
+    for (const ws of this.ctx.getWebSockets()) {
+      const { socketId, playerId: owner } = attachmentOf(ws);
+      if (owner !== playerId) continue;
+      // Forget the player first, so that this socket closing does not count as them dropping.
+      ws.serializeAttachment({ socketId } satisfies Attachment);
+      if (ws.readyState === WebSocket.OPEN) ws.close(4003);
+    }
+    this.ctx.storage.sql.exec("UPDATE players SET left_at = NULL WHERE id = ?", playerId);
+    this.clearTimer(`leave:${playerId}`);
+  }
+
+  private makeHost(playerId: string): void {
+    this.ctx.storage.sql.exec("UPDATE players SET role = 'host' WHERE id = ?", playerId);
+    this.setMeta("hostId", playerId);
   }
 
   // Leaving on purpose removes the player at once.
@@ -221,9 +259,11 @@ export class Room extends DurableObject<Env> {
   private remove(playerId: string, leaving?: WebSocket): void {
     this.ctx.storage.sql.exec("DELETE FROM players WHERE id = ?", playerId);
     this.clearTimer(`leave:${playerId}`);
-    // Passing the role on is the host handover task.
     if (this.meta().get("hostId") === playerId) {
-      this.setMeta("hostId", "");
+      // The role passes to the earliest joiner who is connected, if any.
+      const next = this.players(leaving).find((player) => player.connected);
+      if (next) this.makeHost(next.id);
+      else this.setMeta("hostId", "");
       this.broadcast({ t: "room", d: this.state() }, leaving);
     }
     this.broadcast({ t: "players", d: this.players(leaving) }, leaving);

@@ -1,25 +1,13 @@
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import { roomSummary } from "../../shared/protocol.ts";
+import { elapse, room, timer } from "../support/room.ts";
 import { connect, HOST_KEY, newRoom, origin } from "../support/socket.ts";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 
-const room = (code: string) => env.ROOMS.getByName(code);
-const timers = (code: string) =>
-  runInDurableObject(room(code), (_room, state) =>
-    state.storage.sql.exec<{ name: string; due_at: number }>("SELECT name, due_at FROM timers").toArray(),
-  );
-const timer = async (code: string, prefix: string) => (await timers(code)).find((t) => t.name.startsWith(prefix));
-// Moves every deadline into the past by `by`, then fires the alarm.
-const elapse = async (code: string, by: number) => {
-  await runInDurableObject(room(code), (_room, state) => {
-    state.storage.sql.exec("UPDATE timers SET due_at = due_at - ?", by);
-  });
-  await runDurableObjectAlarm(room(code));
-};
 const count = async (code: string) =>
   roomSummary.parse(await (await exports.default.fetch(`${origin}/api/rooms/${code}`)).json()).players;
 const secondsFromNow = (due: number | undefined) => Math.round(((due ?? 0) - Date.now()) / SECOND);
@@ -83,14 +71,6 @@ describe("presence", () => {
     expect(await fran.closed()).toBe(1000);
     expect((await ro.until("players")).map((player) => player.alias)).toEqual(["Ro"]);
     expect((await (await connect("PRDDDD")).join("Luli")).players.map((player) => player.seat)).toEqual([0, 1]);
-  });
-
-  it("has no host once the host is gone (handover is a later task)", async () => {
-    const { ro, fran } = await pair("PREEEE");
-
-    ro.send("leave");
-
-    expect((await fran.until("room")).hostId).toBeNull();
   });
 
   it("keeps identities and seats across hibernation", async () => {
