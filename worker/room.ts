@@ -1,7 +1,9 @@
 // One Durable Object per room (docs/architecture.md, "Room lifecycle", "Storage", "Timers", "Hibernation").
 import { DurableObject } from "cloudflare:workers";
+import { cleanChat } from "../shared/chat.ts";
 import { cleanAlias, cleanPronouns, uniqueAlias } from "../shared/names.ts";
 import {
+  type ChatLine,
   type ClientMessage,
   type Game,
   type Player,
@@ -12,14 +14,17 @@ import {
   roomSummary,
   type ServerMessage,
 } from "../shared/protocol.ts";
+import { chat as copy } from "../src/i18n/es-AR.ts";
 import { randomToken, sha256Hex } from "./codes.ts";
 import { parseMessage } from "./messages.ts";
+import { RateLimit } from "./rate.ts";
 import { refuse } from "./refuse.ts";
 
 const CAPACITY = 12;
 const EXPIRY_MS = 30 * 60 * 1000;
 const JOIN_MS = 10 * 1000;
 const HOLD_MS = 60 * 1000;
+const CHAT_KEPT = 50;
 
 const SEATS: Record<Exclude<Game, "truco">, number> = { chess: 2, sudoku: 4, garabato: 8 };
 
@@ -44,6 +49,9 @@ function send(ws: WebSocket, message: Outgoing): void {
 }
 
 export class Room extends DurableObject<Env> {
+  // Chat limits by socket. Losing them in hibernation only resets the count.
+  private readonly limits = new Map<string, RateLimit>();
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -61,6 +69,9 @@ export class Room extends DurableObject<Env> {
       id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, alias TEXT NOT NULL, pronouns TEXT NOT NULL,
       role TEXT NOT NULL, seat INTEGER, joined_at INTEGER NOT NULL, left_at INTEGER,
       kicked INTEGER NOT NULL DEFAULT 0)`);
+    sql.exec(`CREATE TABLE chat (
+      seq INTEGER PRIMARY KEY, player_id TEXT NOT NULL, alias TEXT NOT NULL, text TEXT NOT NULL,
+      ts INTEGER NOT NULL, kind TEXT NOT NULL)`);
     // Every deadline lives in `timers`; the single alarm is set to the earliest.
     sql.exec("CREATE TABLE timers (name TEXT PRIMARY KEY, due_at INTEGER NOT NULL)");
     this.setTimer("expiry", EXPIRY_MS);
@@ -103,6 +114,7 @@ export class Room extends DurableObject<Env> {
     if (message === "bad_message") return send(ws, { t: "error", d: { code: "bad_message" } });
     if (message.t === "join") return this.join(ws, message.d);
     if (!attachmentOf(ws).playerId) return send(ws, { t: "error", d: { code: "not_joined" } });
+    if (message.t === "chat") return this.chat(ws, message.d.text);
     return this.leave(ws);
   }
 
@@ -181,10 +193,54 @@ export class Room extends DurableObject<Env> {
 
     const room = this.state();
     const players = this.players();
-    send(ws, { t: "welcome", d: { playerId, token, room, players, chat: [] } });
+    const me = players.find((player) => player.id === playerId);
+    // The newcomer reads their own arrival in the history.
+    if (!known && me) this.say("system", playerId, me.alias, copy.arrived(me.alias), ws);
+    send(ws, { t: "welcome", d: { playerId, token, room, players, chat: this.history() } });
     if (becomesHost) this.broadcast({ t: "room", d: room }, ws);
     this.broadcast({ t: "players", d: players }, ws);
     await this.scheduleAlarm();
+  }
+
+  private async chat(ws: WebSocket, raw: string): Promise<void> {
+    const { socketId, playerId } = attachmentOf(ws);
+    const limit = this.limits.get(socketId) ?? new RateLimit(this.meta().get("game") === "garabato" ? 10 : 5);
+    this.limits.set(socketId, limit);
+    const verdict = limit.take(Date.now());
+    if (verdict === "refused") return send(ws, { t: "error", d: { code: "rate_limited" } });
+    if (verdict === "abuse") {
+      ws.close(4008);
+      // Do not wait for the other end to answer: it may never do so.
+      return this.dropped(ws);
+    }
+    const text = cleanChat(raw);
+    if (text === null) return send(ws, { t: "error", d: { code: "bad_message" } });
+    const author = this.players().find((player) => player.id === playerId);
+    if (author) this.say("user", author.id, author.alias, text);
+  }
+
+  // Stores a line, drops the oldest ones and tells the room. Message text is never logged.
+  private say(kind: ChatLine["kind"], playerId: string, alias: string, text: string, except?: WebSocket): void {
+    const ts = Date.now();
+    const { sql } = this.ctx.storage;
+    const { seq } = sql
+      .exec<{ seq: number }>(
+        "INSERT INTO chat (player_id, alias, text, ts, kind) VALUES (?, ?, ?, ?, ?) RETURNING seq",
+        playerId,
+        alias,
+        text,
+        ts,
+        kind,
+      )
+      .one();
+    sql.exec("DELETE FROM chat WHERE seq <= ?", seq - CHAT_KEPT);
+    this.broadcast({ t: "chat", d: { seq, playerId, alias, text, ts, kind } }, except);
+  }
+
+  private history(): ChatLine[] {
+    return this.ctx.storage.sql
+      .exec<ChatLine>("SELECT seq, player_id AS playerId, alias, text, ts, kind FROM chat ORDER BY seq")
+      .toArray();
   }
 
   private playerByToken(tokenHash: string): string | undefined {
@@ -235,6 +291,7 @@ export class Room extends DurableObject<Env> {
   private async leave(ws: WebSocket): Promise<void> {
     const { socketId, playerId = "" } = attachmentOf(ws);
     ws.serializeAttachment({ socketId } satisfies Attachment);
+    this.limits.delete(socketId);
     ws.close(1000);
     this.remove(playerId, ws);
     this.expireIfEmpty(ws);
@@ -245,6 +302,9 @@ export class Room extends DurableObject<Env> {
   private async dropped(ws: WebSocket): Promise<void> {
     if (!this.exists()) return;
     const { socketId, playerId } = attachmentOf(ws);
+    // Handled once: a socket the room closed itself also reports its closing later.
+    ws.serializeAttachment({ socketId } satisfies Attachment);
+    this.limits.delete(socketId);
     if (!playerId) {
       this.clearTimer(`join:${socketId}`);
     } else {
@@ -257,8 +317,10 @@ export class Room extends DurableObject<Env> {
   }
 
   private remove(playerId: string, leaving?: WebSocket): void {
+    const gone = this.players(leaving).find((player) => player.id === playerId);
     this.ctx.storage.sql.exec("DELETE FROM players WHERE id = ?", playerId);
     this.clearTimer(`leave:${playerId}`);
+    if (gone) this.say("system", playerId, gone.alias, copy.left(gone.alias), leaving);
     if (this.meta().get("hostId") === playerId) {
       // The role passes to the earliest joiner who is connected, if any.
       const next = this.players(leaving).find((player) => player.connected);

@@ -25,7 +25,7 @@ describe("join", () => {
     expect(welcome.players).toEqual([
       { id: welcome.playerId, alias: "Ro", pronouns: "elle", role: "guest", seat: 0, connected: true, muted: false },
     ]);
-    expect(welcome.chat).toEqual([]);
+    expect(welcome.chat.map((line) => [line.kind, line.text])).toEqual([["system", "Ro entró a la sala"]]);
   });
 
   it("stores the token only as a hash", async () => {

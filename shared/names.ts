@@ -1,20 +1,20 @@
 // Alias and pronoun rules (docs/architecture.md "Safety and privacy", adr/0012 and 0013). Pure functions.
 const MAX_CHARACTERS = 20;
 // The longest standard emoji is 10 code points. The cap stops one "character" from carrying endless accents.
-const MAX_CODE_POINTS_PER_CHARACTER = 10;
+export const MAX_CODE_POINTS_PER_CHARACTER = 10;
 // Comfortably above the longest valid name; longer input is refused before any Unicode work.
 const MAX_RAW_LENGTH = 1000;
 
 // The only invisible code points a name may keep: a joiner between two emoji, and the selector
 // that picks how an emoji or keycap is drawn.
-const EMOJI_JOINER = /(?<=\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]*)\u200D(?=\p{Extended_Pictographic})/gu;
-const EMOJI_SELECTOR = /(?<=\p{Extended_Pictographic})[\uFE0E\uFE0F]|(?<=[0-9#*])\uFE0F(?=\u20E3)/gu;
+export const EMOJI_JOINER = /(?<=\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]*)\u200D(?=\p{Extended_Pictographic})/gu;
+export const EMOJI_SELECTOR = /(?<=\p{Extended_Pictographic})[\uFE0E\uFE0F]|(?<=[0-9#*])\uFE0F(?=\u20E3)/gu;
 // Control, bidi, zero-width and other invisible characters, line breaks and unpaired surrogates.
-const FORBIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}\p{Default_Ignorable_Code_Point}]/u;
+export const FORBIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}\p{Default_Ignorable_Code_Point}]/u;
 
 const segmenter = new Intl.Segmenter("es", { granularity: "grapheme" });
 // What a person would call characters: an emoji counts once.
-const characters = (text: string): string[] => Array.from(segmenter.segment(text), (part) => part.segment);
+export const characters = (text: string): string[] => Array.from(segmenter.segment(text), (part) => part.segment);
 
 // Returns the name as it will be stored and shown, or null if it is not allowed.
 function clean(raw: string, min: number): string | null {

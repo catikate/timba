@@ -109,3 +109,9 @@ export const rules = {
     ],
   },
 } as const;
+
+// System lines are composed by the room, so every client reads the same text.
+export const chat = {
+  arrived: (alias: string) => `${alias} entró a la sala`,
+  left: (alias: string) => `${alias} se fue de la sala`,
+};

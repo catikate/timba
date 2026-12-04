@@ -36,7 +36,15 @@ export const player = z.strictObject({
   connected: z.boolean(),
   muted: z.boolean(),
 });
-export const errorCode = z.enum(["bad_message", "not_joined"]);
+export const chatLine = z.strictObject({
+  seq: z.int().min(1),
+  playerId: z.string(),
+  alias: z.string(),
+  text: z.string(),
+  ts: z.int(),
+  kind: z.enum(["user", "system"]),
+});
+export const errorCode = z.enum(["bad_message", "not_joined", "rate_limited"]);
 
 const from = <T extends string, D extends z.ZodType>(t: T, d: D) =>
   z.strictObject({ v: z.literal(PROTOCOL_VERSION), t: z.literal(t), d });
@@ -49,11 +57,12 @@ export const serverMessage = z.discriminatedUnion("t", [
       token: z.string(),
       room: roomState,
       players: z.array(player),
-      chat: z.array(z.never()),
+      chat: z.array(chatLine),
     }),
   ),
   from("room", roomState),
   from("players", z.array(player)),
+  from("chat", chatLine),
   from("error", z.strictObject({ code: errorCode })),
 ]);
 
@@ -67,10 +76,12 @@ export const clientMessage = z.discriminatedUnion("t", [
       hostKey: z.string().optional(),
     }),
   ),
+  from("chat", z.strictObject({ text: z.string() })),
   from("leave", z.strictObject({})),
 ]);
 
 export type RoomState = z.infer<typeof roomState>;
 export type Player = z.infer<typeof player>;
+export type ChatLine = z.infer<typeof chatLine>;
 export type ServerMessage = z.infer<typeof serverMessage>;
 export type ClientMessage = z.infer<typeof clientMessage>;

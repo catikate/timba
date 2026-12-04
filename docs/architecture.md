@@ -85,7 +85,7 @@ type Outcome<S> = { state: S; timers?: TimerOp[]; events?: GameEvent[]; finished
 - `meta(key, value)`: game, phase, settings, locked, hostId, rev
 - `players(id, token_hash, alias, pronouns, role, seat, joined_at, left_at, kicked)`
 - `game(id=1, state_json)`
-- `chat(seq, player_id, alias, text, ts)`: keep last 50
+- `chat(seq, player_id, alias, text, ts, kind)`: keep last 50
 - `strokes(seq, turn, data)`: garabato only, cleared each turn
 - `timers(name, due_at)`
 Create tables only in `init`. A lookup of an unknown code must write nothing.
@@ -116,6 +116,8 @@ Heavy work (sudoku generation) runs inside the Room, never in the Worker. Exceed
 - Alias 1-20 chars, pronouns 0-20: NFC, trimmed, no control, zero-width or bidi characters; duplicates get a suffix.
   The zero-width joiner is allowed only between two emoji (`adr/0012-emoji-in-names.md`). Length counts an
   emoji as one character; a repeated alias becomes "Ro 2" (`adr/0013-name-length-and-duplicates.md`).
+- Chat text: NFC; line breaks become spaces; invisible characters are removed except those an emoji needs;
+  at most 10 code points per character; 1-300 characters, an emoji counting as one (`adr/0016-chat.md`).
 - Per socket: chat 5 per 5 s, 10 in garabato (300 chars), actions 20 per 5 s, stroke messages 20 per s,
   truco signals 3 per 5 s.
 - Room creation: 10 per 10 min per SHA-256(IP + IP_SALT), in the Limiter; delete its data by alarm.
