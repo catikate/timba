@@ -1,54 +1,287 @@
-// One Durable Object per room (docs/architecture.md, "Room lifecycle" and "Storage").
+// One Durable Object per room (docs/architecture.md, "Room lifecycle", "Storage", "Timers", "Hibernation").
 import { DurableObject } from "cloudflare:workers";
-import { type Game, type RoomSummary, roomSummary } from "../shared/protocol.ts";
+import { cleanAlias, cleanPronouns, uniqueAlias } from "../shared/names.ts";
+import {
+  type ClientMessage,
+  type Game,
+  type Player,
+  PROTOCOL_VERSION,
+  type RoomState,
+  roomState,
+  type RoomSummary,
+  roomSummary,
+  type ServerMessage,
+} from "../shared/protocol.ts";
+import { randomToken, sha256Hex } from "./codes.ts";
+import { parseMessage } from "./messages.ts";
+import { refuse } from "./refuse.ts";
 
 const CAPACITY = 12;
 const EXPIRY_MS = 30 * 60 * 1000;
+const JOIN_MS = 10 * 1000;
+const HOLD_MS = 60 * 1000;
+
+const SEATS: Record<Exclude<Game, "truco">, number> = { chess: 2, sudoku: 4, garabato: 8 };
+
+// Kept on each socket so that identities survive hibernation.
+type Attachment = { socketId: string; playerId?: string };
+// deserializeAttachment is untyped; only this class writes attachments.
+const attachmentOf = (ws: WebSocket): Attachment => ws.deserializeAttachment() as Attachment;
+
+type PlayerRow = {
+  id: string;
+  alias: string;
+  pronouns: string;
+  role: Player["role"];
+  seat: number | null;
+};
+
+type Join = Extract<ClientMessage, { t: "join" }>["d"];
+type Outgoing = ServerMessage extends infer M ? (M extends ServerMessage ? Omit<M, "v"> : never) : never;
+
+function send(ws: WebSocket, message: Outgoing): void {
+  ws.send(JSON.stringify({ v: PROTOCOL_VERSION, ...message }));
+}
 
 export class Room extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
   // Returns false if the code is taken. Tables are created here and nowhere else.
   async init(game: Game, hostKeyHash: string): Promise<boolean> {
     if (this.exists()) return false;
     const { sql } = this.ctx.storage;
     sql.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
-    const meta = { game, phase: "waiting", locked: "0", hostKeyHash };
-    for (const [key, value] of Object.entries(meta)) {
-      sql.exec("INSERT INTO meta (key, value) VALUES (?, ?)", key, value);
-    }
+    const settings = JSON.stringify(game === "truco" ? { players: 2, target: 15 } : {});
+    const meta = { game, phase: "waiting", locked: "0", hostId: "", settings, hostKeyHash };
+    for (const [key, value] of Object.entries(meta)) this.setMeta(key, value);
+    sql.exec(`CREATE TABLE players (
+      id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, alias TEXT NOT NULL, pronouns TEXT NOT NULL,
+      role TEXT NOT NULL, seat INTEGER, joined_at INTEGER NOT NULL, left_at INTEGER,
+      kicked INTEGER NOT NULL DEFAULT 0)`);
     // Every deadline lives in `timers`; the single alarm is set to the earliest.
     sql.exec("CREATE TABLE timers (name TEXT PRIMARY KEY, due_at INTEGER NOT NULL)");
-    sql.exec("INSERT INTO timers (name, due_at) VALUES ('expiry', ?)", Date.now() + EXPIRY_MS);
+    this.setTimer("expiry", EXPIRY_MS);
     await this.scheduleAlarm();
     return true;
-  }
-
-  // `expiry` is the only timer so far. Safe to run early, twice, or after the room is gone.
-  override async alarm(): Promise<void> {
-    if (!this.exists()) return;
-    const due = this.ctx.storage.sql.exec("SELECT 1 FROM timers WHERE name = 'expiry' AND due_at <= ?", Date.now());
-    if (due.toArray().length === 0) return this.scheduleAlarm();
-    await this.ctx.storage.deleteAlarm();
-    await this.ctx.storage.deleteAll();
-  }
-
-  private async scheduleAlarm(): Promise<void> {
-    const { next } = this.ctx.storage.sql.exec<{ next: number | null }>("SELECT min(due_at) AS next FROM timers").one();
-    if (next !== null) await this.ctx.storage.setAlarm(next);
   }
 
   // Read only: looking up an unknown code must write nothing.
   summary(): RoomSummary | null {
     if (!this.exists()) return null;
-    const rows = this.ctx.storage.sql.exec<{ key: string; value: string }>("SELECT key, value FROM meta").toArray();
-    const meta = new Map(rows.map((row) => [row.key, row.value]));
-    // Nobody can join yet; the join task replaces the player count.
+    const meta = this.meta();
     return roomSummary.parse({
       game: meta.get("game"),
       phase: meta.get("phase"),
-      players: 0,
+      players: this.players().filter((player) => player.connected).length,
       max: CAPACITY,
       locked: meta.get("locked") === "1",
     });
+  }
+
+  // WebSocket upgrade; the Worker has already checked the Origin.
+  override async fetch(): Promise<Response> {
+    if (!this.exists()) return refuse(4001);
+    if (this.openSockets().length >= CAPACITY) return refuse(4002);
+
+    const { 0: client, 1: server } = new WebSocketPair();
+    const socketId = randomToken();
+    this.ctx.acceptWebSocket(server, [socketId]);
+    server.serializeAttachment({ socketId } satisfies Attachment);
+    this.setTimer(`join:${socketId}`, JOIN_MS);
+    await this.scheduleAlarm();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  override async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
+    if (!this.exists()) return;
+    const message = parseMessage(raw);
+    if (message === "bad_version") return ws.close(4004);
+    if (message === "bad_message") return send(ws, { t: "error", d: { code: "bad_message" } });
+    if (message.t === "join") return this.join(ws, message.d);
+    if (!attachmentOf(ws).playerId) return send(ws, { t: "error", d: { code: "not_joined" } });
+    return this.leave(ws);
+  }
+
+  override async webSocketClose(ws: WebSocket): Promise<void> {
+    // Answer the closing handshake, or the client waits and reports an abnormal closure. Closing a socket
+    // that the room already closed does nothing.
+    ws.close(1000);
+    await this.dropped(ws);
+  }
+
+  override async webSocketError(ws: WebSocket): Promise<void> {
+    await this.dropped(ws);
+  }
+
+  // Runs every due timer. Safe to run early, twice, or after the room is gone.
+  override async alarm(): Promise<void> {
+    if (!this.exists()) return;
+    const { sql } = this.ctx.storage;
+    const due = sql
+      .exec<{ name: string }>("SELECT name FROM timers WHERE due_at <= ?", Date.now())
+      .toArray()
+      .map((row) => row.name);
+
+    if (due.includes("expiry")) {
+      for (const ws of this.openSockets()) ws.close(4009);
+      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.deleteAll();
+      return;
+    }
+    for (const name of due) {
+      this.clearTimer(name);
+      const [kind, id = ""] = name.split(":");
+      if (kind === "join") {
+        for (const ws of this.ctx.getWebSockets(id)) if (!attachmentOf(ws).playerId) ws.close(1008);
+      } else if (kind === "leave" && !this.players().some((player) => player.id === id && player.connected)) {
+        this.remove(id);
+      }
+    }
+    await this.scheduleAlarm();
+  }
+
+  private async join(ws: WebSocket, data: Join): Promise<void> {
+    const alias = cleanAlias(data.alias);
+    const pronouns = cleanPronouns(data.pronouns ?? "");
+    if (alias === null || pronouns === null) return send(ws, { t: "error", d: { code: "bad_message" } });
+
+    const token = randomToken();
+    const tokenHash = await sha256Hex(token);
+    const offeredHostHash = data.hostKey ? await sha256Hex(data.hostKey) : null;
+
+    // No await from here to the last write: other messages are handled while hashing, so check again.
+    if (!this.exists() || ws.readyState !== WebSocket.OPEN) return;
+    const { socketId, playerId: joined } = attachmentOf(ws);
+    if (joined) return send(ws, { t: "error", d: { code: "bad_message" } });
+
+    const meta = this.meta();
+    const others = this.players();
+    const game = meta.get("game") as Game; // written by init from a validated value
+    const settings = JSON.parse(meta.get("settings") ?? "{}") as { players?: number };
+    const seats = game === "truco" ? (settings.players ?? 2) : SEATS[game];
+    const seat = Array.from({ length: seats }, (_, i) => i).find((i) => others.every((other) => other.seat !== i));
+    const isHost = offeredHostHash !== null && offeredHostHash === meta.get("hostKeyHash");
+    const playerId = randomToken();
+
+    this.ctx.storage.sql.exec(
+      "INSERT INTO players (id, token_hash, alias, pronouns, role, seat, joined_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      playerId,
+      tokenHash,
+      uniqueAlias(alias, others.map((other) => other.alias)),
+      pronouns,
+      isHost ? "host" : "guest",
+      seat ?? null,
+      Date.now(),
+    );
+    if (isHost) {
+      this.setMeta("hostId", playerId);
+      // The host key works once.
+      this.ctx.storage.sql.exec("DELETE FROM meta WHERE key = 'hostKeyHash'");
+    }
+    ws.serializeAttachment({ socketId, playerId } satisfies Attachment);
+    this.clearTimer(`join:${socketId}`);
+    this.clearTimer("expiry");
+
+    const room = this.state();
+    const players = this.players();
+    send(ws, { t: "welcome", d: { playerId, token, room, players, chat: [] } });
+    if (isHost) this.broadcast({ t: "room", d: room }, ws);
+    this.broadcast({ t: "players", d: players }, ws);
+    await this.scheduleAlarm();
+  }
+
+  // Leaving on purpose removes the player at once.
+  private async leave(ws: WebSocket): Promise<void> {
+    const { socketId, playerId = "" } = attachmentOf(ws);
+    ws.serializeAttachment({ socketId } satisfies Attachment);
+    ws.close(1000);
+    this.remove(playerId, ws);
+    this.expireIfEmpty(ws);
+    await this.scheduleAlarm();
+  }
+
+  // A lost connection keeps the player and the seat for a while.
+  private async dropped(ws: WebSocket): Promise<void> {
+    if (!this.exists()) return;
+    const { socketId, playerId } = attachmentOf(ws);
+    if (!playerId) {
+      this.clearTimer(`join:${socketId}`);
+    } else {
+      this.ctx.storage.sql.exec("UPDATE players SET left_at = ? WHERE id = ?", Date.now(), playerId);
+      this.setTimer(`leave:${playerId}`, HOLD_MS);
+      this.broadcast({ t: "players", d: this.players(ws) }, ws);
+      this.expireIfEmpty(ws);
+    }
+    await this.scheduleAlarm();
+  }
+
+  private remove(playerId: string, leaving?: WebSocket): void {
+    this.ctx.storage.sql.exec("DELETE FROM players WHERE id = ?", playerId);
+    this.clearTimer(`leave:${playerId}`);
+    // Passing the role on is the host handover task.
+    if (this.meta().get("hostId") === playerId) {
+      this.setMeta("hostId", "");
+      this.broadcast({ t: "room", d: this.state() }, leaving);
+    }
+    this.broadcast({ t: "players", d: this.players(leaving) }, leaving);
+  }
+
+  private expireIfEmpty(leaving: WebSocket): void {
+    if (!this.players(leaving).some((player) => player.connected)) this.setTimer("expiry", EXPIRY_MS);
+  }
+
+  private state(): RoomState {
+    const meta = this.meta();
+    return roomState.parse({
+      phase: meta.get("phase"),
+      settings: JSON.parse(meta.get("settings") ?? "{}") as unknown,
+      locked: meta.get("locked") === "1",
+      hostId: meta.get("hostId") || null,
+    });
+  }
+
+  // `leaving` is a socket that is closing and no longer counts as a connection.
+  private players(leaving?: WebSocket): Player[] {
+    const connected = new Set(this.openSockets().filter((ws) => ws !== leaving).map((ws) => attachmentOf(ws).playerId));
+    return this.ctx.storage.sql
+      .exec<PlayerRow>("SELECT id, alias, pronouns, role, seat FROM players ORDER BY joined_at, rowid")
+      .toArray()
+      .map((row) => ({ ...row, connected: connected.has(row.id), muted: false }));
+  }
+
+  private openSockets(): WebSocket[] {
+    return this.ctx.getWebSockets().filter((ws) => ws.readyState === WebSocket.OPEN);
+  }
+
+  // Only joined players receive room messages.
+  private broadcast(message: Outgoing, except?: WebSocket): void {
+    for (const ws of this.openSockets()) if (ws !== except && attachmentOf(ws).playerId) send(ws, message);
+  }
+
+  private meta(): Map<string, string> {
+    const rows = this.ctx.storage.sql.exec<{ key: string; value: string }>("SELECT key, value FROM meta").toArray();
+    return new Map(rows.map((row) => [row.key, row.value]));
+  }
+
+  private setMeta(key: string, value: string): void {
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)", key, value);
+  }
+
+  private setTimer(name: string, delay: number): void {
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO timers (name, due_at) VALUES (?, ?)", name, Date.now() + delay);
+  }
+
+  private clearTimer(name: string): void {
+    this.ctx.storage.sql.exec("DELETE FROM timers WHERE name = ?", name);
+  }
+
+  private async scheduleAlarm(): Promise<void> {
+    const { next } = this.ctx.storage.sql.exec<{ next: number | null }>("SELECT min(due_at) AS next FROM timers").one();
+    if (next === null) await this.ctx.storage.deleteAlarm();
+    else await this.ctx.storage.setAlarm(next);
   }
 
   private exists(): boolean {

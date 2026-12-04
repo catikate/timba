@@ -65,8 +65,9 @@ paths:
       parameters:
         - { name: code, in: path, required: true, schema: { type: string } }
       responses:
-        "101": { description: Switching protocols }
-        "404": { description: Unknown room }
+        "101": { description: "Switching protocols. Unknown, full and locked rooms are accepted and then closed with a code (protocol.md)" }
+        "403": { description: "Origin missing or not allowed (code forbidden_origin)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "426": { description: "Not a WebSocket upgrade (code upgrade_required)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 components:
   responses:
     Error:
@@ -82,4 +83,4 @@ components:
       type: object
       required: [error]
       properties:
-        error: { type: string, description: "stable machine code, e.g. bad_request, forbidden_origin, rate_limited, quota, unavailable, not_found" }
+        error: { type: string, description: "stable machine code, e.g. bad_request, forbidden_origin, rate_limited, quota, unavailable, not_found, upgrade_required" }

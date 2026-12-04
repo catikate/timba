@@ -13,7 +13,7 @@
 ## Client to server
 | t | d | Notes |
 |---|---|---|
-| join | `{alias, pronouns?, token?, hostKey?}` | must be first |
+| join | `{alias, pronouns?, token?, hostKey?}` | must be first, within 10 s of connecting; a refused alias or pronouns get `bad_message` |
 | chat | `{text}` | in garabato also the guess |
 | settings | `{...game settings, locked?}` | host, in waiting |
 | seat | `{seat: number \| null}` | waiting only; take a free seat or `null` to stand up |
@@ -42,6 +42,10 @@ Personal "hide this person" is client-side only and sends nothing.
 | result | `{winnerIds, reason, scores}` |
 | error | `{code, actionId?}` |
 
+`role` in `players` is `"host"` or `"guest"`; a spectator is anyone with `seat: null`. `hostKey` works once.
+A connection that drops keeps its player and seat, with `connected: false`, for 60 s; `leave` removes them at
+once (`adr/0014-joining.md`).
+
 `rev` increases on every state change. Clients ignore older revisions.
 
 Joining takes the first free seat. Lowering `players` turns the extra seats into spectators.
@@ -60,5 +64,6 @@ Truco settings: `{players: 2|4, target: 15|30}`. `start` with empty seats return
 | 4004 | protocol version | reload page |
 | 4008 | rate limit abuse | no |
 | 4009 | room expired | no |
+| 1008 | no `join` within 10 s | yes, as for network |
 | other | network | yes: 1, 2, 4, 8, 15 s with jitter; ping every 30 s |
 Unknown rooms are accepted and then closed with 4001, since browsers cannot read a failed upgrade status.
