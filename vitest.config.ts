@@ -3,7 +3,13 @@ import { defineConfig } from "vitest/config";
 
 // Contract and room tests run inside workerd; unit and Gherkin tests run in Node.
 const workerd = (name: string) => ({
-  plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" } })],
+  plugins: [
+    cloudflareTest({
+      wrangler: { configPath: "./wrangler.jsonc" },
+      // A dummy value: the real secret never lives in the repository.
+      miniflare: { bindings: { IP_SALT: "test-salt" } },
+    }),
+  ],
   test: { name, include: [`tests/${name}/**/*.test.ts`] },
 });
 

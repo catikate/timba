@@ -45,8 +45,12 @@ Changes reach `main` through pull requests with a green CI run.
 ## Operations
 First deployed on 2026-12-03 to a `*.workers.dev` address (lobby and rules page). Deploys are manual.
 
-- **Do not deploy yet:** `main` is gaining the rooms API, which needs the creation limit and room expiry
-  (phase 2) before it goes live.
+- **Do not deploy yet:** `main` is gaining the rooms API, which needs room expiry (phase 2) before it
+  goes live.
+- **Secret:** `IP_SALT`, a long random value. Set it once with `npx wrangler secret put IP_SALT`; for local
+  development put `IP_SALT=<any value>` in `.dev.vars` (ignored by git). Without it no room can be created.
+- **Creation limit:** 10 rooms per 10 minutes per IP address. People behind the same address share it. Only a
+  salted hash of the address is used, and its record is deleted after the 10 minutes.
 - **Deploy:** `npm run build`, then `npx wrangler deploy`, then `npm run smoke -- <url>`. Deploy only
   from an up-to-date `main`.
 - **Roll back:** `npx wrangler rollback`, or deploy the previous commit again.

@@ -10,7 +10,13 @@
     "run_worker_first": ["/api/*"],
     "not_found_handling": "404-page"
   },
-  // The Limiter is added to this binding list and to v1 before rooms are first deployed.
-  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "Room" },
+      { "name": "LIMITER", "class_name": "Limiter" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Limiter"] }],
+  // Set with `wrangler secret put IP_SALT`; locally in .dev.vars.
+  "secrets": { "required": ["IP_SALT"] }
 }

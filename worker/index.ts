@@ -4,6 +4,7 @@ import { CODE_PATTERN, randomCode, randomToken, sha256Hex } from "./codes.ts";
 import { createWithFreeCode } from "./create.ts";
 import { originAllowed } from "./origin.ts";
 
+export { Limiter } from "./limiter.ts";
 export { Room } from "./room.ts";
 
 const MAX_BODY_BYTES = 8 * 1024;
@@ -29,6 +30,13 @@ async function create(request: Request, env: Env): Promise<Response> {
 
   const body = createRoom.safeParse(await readJson(request));
   if (!body.success) return failure("bad_request", 400);
+
+  // Without the salt there is no private way to count clients, so refuse rather than skip the limit.
+  if (!env.IP_SALT) return failure("unavailable", 503);
+  // Cloudflare always sets this header; requests without it would share one limit.
+  const ip = request.headers.get("cf-connecting-ip") ?? "";
+  const limiter = env.LIMITER.getByName(await sha256Hex(ip + env.IP_SALT));
+  if (!(await limiter.take())) return failure("rate_limited", 429);
 
   const hostKey = randomToken();
   const hostKeyHash = await sha256Hex(hostKey);
