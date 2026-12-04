@@ -14,7 +14,7 @@
 | t | d | Notes |
 |---|---|---|
 | join | `{alias, pronouns?, token?, hostKey?}` | must be first, within 10 s of connecting; a refused alias or pronouns get `bad_message` |
-| chat | `{text}` | in garabato also the guess |
+| chat | `{text}` | 1-300 characters after cleaning; any joined player; in garabato also the guess |
 | settings | `{...game settings, locked?}` | host, in waiting |
 | seat | `{seat: number \| null}` | waiting only; take a free seat or `null` to stand up |
 | signal | `{s}` | truco with 4 players, seated, during a hand; ids in `games/truco.md` |
@@ -55,6 +55,12 @@ other token joins as a new player. Returning to a full room is refused with 4002
 
 Joining takes the first free seat. Lowering `players` turns the extra seats into spectators.
 Truco settings: `{players: 2|4, target: 15|30}`. `start` with empty seats returns `not_enough_players`.
+
+`chat` goes to everyone in the room, the sender included. `welcome.chat` holds the last 50 lines, oldest first.
+`seq` increases with each line. A `system` line is written by the room when someone arrives or is removed; its
+`playerId` and `alias` are that person's. Text is cleaned before it is stored; empty or over 300 characters gets
+`bad_message`. Over the limit gets `rate_limited`; the 20th refusal within a minute closes with 4008
+(`adr/0016-chat.md`).
 
 ## Error codes
 `bad_message, seat_taken, not_joined, rate_limited, not_host, not_your_turn, illegal_action, stale, not_enough_players, muted, quota`
