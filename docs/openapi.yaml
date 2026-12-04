@@ -34,9 +34,9 @@ paths:
                   code: { type: string, pattern: "^[A-Z0-9]{6}$" }
                   hostKey: { type: string }
         "400": { $ref: "#/components/responses/Error" }
-        "403": { description: Origin not allowed, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { description: "Origin missing or not allowed (code forbidden_origin)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "429": { description: Too many rooms from this client, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
-        "503": { description: Daily quota reached (code quota), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: "Daily quota reached (code quota) or no free room code (code unavailable)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /api/rooms/{code}:
     get:
       summary: Look up a room before joining
@@ -82,4 +82,4 @@ components:
       type: object
       required: [error]
       properties:
-        error: { type: string, description: "stable machine code, e.g. bad_request, rate_limited, quota, not_found" }
+        error: { type: string, description: "stable machine code, e.g. bad_request, forbidden_origin, rate_limited, quota, unavailable, not_found" }

@@ -75,6 +75,7 @@ type Outcome<S> = { state: S; timers?: TimerOp[]; events?: GameEvent[]; finished
 - Host disconnected for 60 s: role passes to the longest-connected player.
 - Disconnect during a game: seat held 60 s. Then in truco and chess the opposing side may claim the match;
   garabato skips the turn; sudoku continues. Leaving on purpose forfeits truco and chess.
+- Until its real module exists, each game runs the phase 2 dummy module (`adr/0011-dummy-game.md`).
 - Expiry: 30 min with no sockets (or 30 min after creation if nobody joins): `deleteAlarm()` then `deleteAll()`.
 
 ## Storage (SQLite in the Room)
@@ -107,11 +108,13 @@ Heavy work (sudoku generation) runs inside the Room, never in the Worker. Exceed
 
 ## Safety and privacy
 - Codes: 6 chars from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, crypto random, retry on collision.
-- Check `Origin` on POST and upgrade. Validate every message with zod. Max 8 KB.
+- Check `Origin` on POST and upgrade: the site's own origin or one listed in `ALLOWED_ORIGINS`
+  (`adr/0010-origin-check.md`). Validate every message and HTTP body with zod. Max 8 KB.
 - Alias 1-20 chars, pronouns 0-20: NFC, trimmed, no control, zero-width or bidi characters; duplicates get a suffix.
+  The zero-width joiner is allowed only between two emoji (`adr/0012-emoji-in-names.md`).
 - Per socket: chat 5 per 5 s, 10 in garabato (300 chars), actions 20 per 5 s, stroke messages 20 per s,
   truco signals 3 per 5 s.
 - Room creation: 10 per 10 min per SHA-256(IP + IP_SALT), in the Limiter; delete its data by alarm.
-- Tokens: random 128 bit, store only the hash. Kick rejects the token. A kicked person can still return with a
+- Tokens and the host key: random 128 bit, store only the hash. Kick rejects the token. A kicked person can still return with a
   fresh session, so the host can also lock the room. State this limit in the README.
 - Render user text as text only. CSP and security headers via `public/_headers`. Never log message content.

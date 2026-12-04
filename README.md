@@ -45,6 +45,8 @@ Changes reach `main` through pull requests with a green CI run.
 ## Operations
 First deployed on 2026-12-03 to a `*.workers.dev` address (lobby and rules page). Deploys are manual.
 
+- **Do not deploy yet:** `main` is gaining the rooms API, which needs the creation limit and room expiry
+  (phase 2) before it goes live.
 - **Deploy:** `npm run build`, then `npx wrangler deploy`, then `npm run smoke -- <url>`. Deploy only
   from an up-to-date `main`.
 - **Roll back:** `npx wrangler rollback`, or deploy the previous commit again.
