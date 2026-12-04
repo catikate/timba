@@ -74,7 +74,8 @@ type Outcome<S> = { state: S; timers?: TimerOp[]; events?: GameEvent[]; finished
 - Players per game: truco 2 or 4 (room setting, all seats filled to start), chess 2, sudoku 1-4,
   garabato 3-8. Others spectate.
 - Host starts the game, edits settings, locks the room, mutes and kicks.
-- Host disconnected for 60 s: role passes to the longest-connected player.
+- Host disconnected for 60 s, or leaving: the role passes to the connected player who joined first. If nobody is
+  connected, the next to join or return takes it (`adr/0015-reconnect-and-handover.md`).
 - Disconnect during a game: seat held 60 s. Then in truco and chess the opposing side may claim the match;
   garabato skips the turn; sudoku continues. Leaving on purpose forfeits truco and chess.
 - Until its real module exists, each game runs the phase 2 dummy module (`adr/0011-dummy-game.md`).

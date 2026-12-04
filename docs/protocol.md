@@ -46,6 +46,11 @@ Personal "hide this person" is client-side only and sends nothing.
 A connection that drops keeps its player and seat, with `connected: false`, for 60 s; `leave` removes them at
 once (`adr/0014-joining.md`).
 
+A `join` with the `token` of a player still in the room resumes that player: same id, seat, name and token (the
+alias and pronouns sent are validated, then ignored), and any older connection of theirs closes with 4003. Any
+other token joins as a new player. Returning to a full room is refused with 4002 like any other connection
+(`adr/0015-reconnect-and-handover.md`).
+
 `rev` increases on every state change. Clients ignore older revisions.
 
 Joining takes the first free seat. Lowering `players` turns the extra seats into spectators.
