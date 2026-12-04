@@ -45,8 +45,7 @@ Changes reach `main` through pull requests with a green CI run.
 ## Operations
 First deployed on 2026-12-03 to a `*.workers.dev` address (lobby and rules page). Deploys are manual.
 
-- **Do not deploy yet:** `main` is gaining the rooms API, which needs room expiry (phase 2) before it
-  goes live.
+- **Room expiry:** a room is deleted 30 minutes after it is created. Nobody can join yet.
 - **Secret:** `IP_SALT`, a long random value. Set it once with `npx wrangler secret put IP_SALT`; for local
   development put `IP_SALT=<any value>` in `.dev.vars` (ignored by git). Without it no room can be created.
 - **Creation limit:** 10 rooms per 10 minutes per IP address. People behind the same address share it. Only a
