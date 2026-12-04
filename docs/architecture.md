@@ -111,7 +111,8 @@ Heavy work (sudoku generation) runs inside the Room, never in the Worker. Exceed
 - Check `Origin` on POST and upgrade: the site's own origin or one listed in `ALLOWED_ORIGINS`
   (`adr/0010-origin-check.md`). Validate every message and HTTP body with zod. Max 8 KB.
 - Alias 1-20 chars, pronouns 0-20: NFC, trimmed, no control, zero-width or bidi characters; duplicates get a suffix.
-  The zero-width joiner is allowed only between two emoji (`adr/0012-emoji-in-names.md`).
+  The zero-width joiner is allowed only between two emoji (`adr/0012-emoji-in-names.md`). Length counts an
+  emoji as one character; a repeated alias becomes "Ro 2" (`adr/0013-name-length-and-duplicates.md`).
 - Per socket: chat 5 per 5 s, 10 in garabato (300 chars), actions 20 per 5 s, stroke messages 20 per s,
   truco signals 3 per 5 s.
 - Room creation: 10 per 10 min per SHA-256(IP + IP_SALT), in the Limiter; delete its data by alarm.
