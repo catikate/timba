@@ -69,7 +69,9 @@ type Outcome<S> = { state: S; timers?: TimerOp[]; events?: GameEvent[]; finished
 ## Room lifecycle
 `waiting -> playing -> finished -> (rematch) playing | (back) waiting`
 - Created by `POST /api/rooms`; returns `code` and a one-time `hostKey`.
-- Capacity: 12 connections. Players per game: truco 2 or 4 (room setting, all seats filled to start), chess 2, sudoku 1-4,
+- Capacity: 12 connections; one that has not joined within 10 s is closed. Truco starts at 2 players, 15 points.
+- A dropped connection keeps its player and seat for 60 s, in any phase.
+- Players per game: truco 2 or 4 (room setting, all seats filled to start), chess 2, sudoku 1-4,
   garabato 3-8. Others spectate.
 - Host starts the game, edits settings, locks the room, mutes and kicks.
 - Host disconnected for 60 s: role passes to the longest-connected player.

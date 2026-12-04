@@ -3,6 +3,7 @@ import { createRoom } from "../shared/protocol.ts";
 import { CODE_PATTERN, randomCode, randomToken, sha256Hex } from "./codes.ts";
 import { createWithFreeCode } from "./create.ts";
 import { originAllowed } from "./origin.ts";
+import { refuse } from "./refuse.ts";
 
 export { Limiter } from "./limiter.ts";
 export { Room } from "./room.ts";
@@ -23,10 +24,12 @@ async function readJson(request: Request): Promise<unknown> {
   }
 }
 
+// ALLOWED_ORIGINS is optional, so it is not part of the generated Env type.
+const allowed = (request: Request, env: Env): boolean =>
+  originAllowed(request, (env as Env & { ALLOWED_ORIGINS?: string }).ALLOWED_ORIGINS);
+
 async function create(request: Request, env: Env): Promise<Response> {
-  // ALLOWED_ORIGINS is optional, so it is not part of the generated Env type.
-  const { ALLOWED_ORIGINS } = env as Env & { ALLOWED_ORIGINS?: string };
-  if (!originAllowed(request, ALLOWED_ORIGINS)) return failure("forbidden_origin", 403);
+  if (!allowed(request, env)) return failure("forbidden_origin", 403);
 
   const body = createRoom.safeParse(await readJson(request));
   if (!body.success) return failure("bad_request", 400);
@@ -52,12 +55,20 @@ async function lookup(code: string, env: Env): Promise<Response> {
   return summary ? json(summary) : failure("not_found", 404);
 }
 
+async function socket(request: Request, code: string, env: Env): Promise<Response> {
+  if (!allowed(request, env)) return failure("forbidden_origin", 403);
+  if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return failure("upgrade_required", 426);
+  return CODE_PATTERN.test(code) ? env.ROOMS.getByName(code).fetch(request) : refuse(4001);
+}
+
 export default {
   async fetch(request, env): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (request.method === "POST" && pathname === "/api/rooms") return create(request, env);
-    const code = /^\/api\/rooms\/([^/]+)$/.exec(pathname)?.[1];
-    if (request.method === "GET" && code !== undefined) return lookup(code, env);
+    const [, code, suffix] = /^\/api\/rooms\/([^/]+?)(\/ws)?$/.exec(pathname) ?? [];
+    if (request.method === "GET" && code !== undefined) {
+      return suffix ? socket(request, code, env) : lookup(code, env);
+    }
     return failure("not_found", 404);
   },
 } satisfies ExportedHandler<Env>;
