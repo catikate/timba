@@ -98,3 +98,55 @@ describe("dummy game", () => {
     expect(game.action.safeParse(a).success).toBe(false);
   });
 });
+
+describe("someone leaving the match", () => {
+  const leave = (name: Parameters<typeof dummy>[0], players: string[], who: string, turn = 0) => {
+    const module = dummy(name);
+    const before = { ...module.init(players, {}, ctx(0)), turn };
+    return { before, ...module.onLeave(before, who, ctx(0)) };
+  };
+
+  it.each(["chess", "truco"] as const)("forfeits %s", (name) => {
+    expect(leave(name, ["a", "b"], "a").finished).toEqual({
+      winnerIds: ["b"],
+      reason: "abandonment",
+      scores: { a: 0, b: 1 },
+    });
+  });
+
+  it("forfeits truco for the whole team, partners sitting opposite", () => {
+    expect(leave("truco", ["a", "b", "c", "d"], "c").finished?.winnerIds).toEqual(["b", "d"]);
+  });
+
+  it.each([
+    ["someone before the turn", "a", 1, "b"],
+    ["whoever has the turn", "b", 1, "c"],
+    ["someone after the turn", "c", 1, "b"],
+    ["the last in order, on their turn", "c", 2, "a"],
+  ])("lets sudoku go on without %s", (_case, who, turn, next) => {
+    const { state, finished } = leave("sudoku", ["a", "b", "c"], who, turn);
+
+    expect(finished).toBeUndefined();
+    expect(state.players).toEqual(["a", "b", "c"].filter((id) => id !== who));
+    expect(state.players[state.turn]).toBe(next);
+    expect(Object.keys(state.secrets)).toEqual(state.players);
+  });
+
+  it("goes on in garabato too", () => {
+    expect(leave("garabato", ["a", "b", "c"], "a").finished).toBeUndefined();
+  });
+
+  it("ends sudoku with no winner when nobody is left", () => {
+    expect(leave("sudoku", ["a"], "a").finished).toEqual({ winnerIds: [], reason: "abandonment", scores: {} });
+  });
+
+  it("ignores someone who is not playing, and changes nothing it was given", () => {
+    const stranger = leave("chess", ["a", "b"], "z");
+    expect(stranger.finished).toBeUndefined();
+    expect(stranger.state).toEqual(stranger.before);
+
+    const { before } = leave("sudoku", ["a", "b"], "a");
+    expect(before.players).toEqual(["a", "b"]);
+    expect(Object.keys(before.secrets)).toEqual(["a", "b"]);
+  });
+});
