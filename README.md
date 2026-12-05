@@ -58,6 +58,7 @@ First deployed on 2026-12-03 to a `*.workers.dev` address (lobby and rules page)
   When a daily limit is reached, calls fail until it resets. Rooms will answer with the code `quota`.
 
 ## Moderation and its gaps (planned for rooms)
-The host will be able to mute, kick and lock the room, and anyone can hide a person on their own screen.
-There are no accounts, so **a kicked person can come back with a new session**. Locking the room is the way
-to stop that. There is no central moderation team.
+The server lets the host mute, kick and lock the room; the website has no screens for it yet, nor the planned
+option to hide a person on your own screen. There are no accounts, so **a kicked or muted person can come back
+unmarked with a new session**. Locking the room is the way to stop that. A locked room unlocks if everyone in it
+has been gone for over a minute. There is no central moderation team.
