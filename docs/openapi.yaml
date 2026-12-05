@@ -58,6 +58,7 @@ paths:
                   max: { type: integer, minimum: 1 }
                   locked: { type: boolean }
         "404": { description: Room does not exist or expired, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: "Daily quota reached (code quota)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /api/rooms/{code}/ws:
     get:
       summary: Upgrade to WebSocket (see docs/protocol.md)
