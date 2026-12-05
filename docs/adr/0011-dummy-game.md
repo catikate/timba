@@ -1,6 +1,6 @@
 # 0011: The dummy game stands in for the four games
 
-Date: 2026-12-04. Status: accepted (owner decision). Not implemented yet.
+Date: 2026-12-04. Status: accepted (owner decision). Implemented; rules in `0019-dummy-rules.md`.
 
 ## Context
 Phase 2 needs a game to test start, result and rematch, and the protocol only knows the four real games.

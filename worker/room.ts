@@ -16,6 +16,8 @@ import {
 } from "../shared/protocol.ts";
 import { chat as copy } from "../src/i18n/es-AR.ts";
 import { randomToken, sha256Hex } from "./codes.ts";
+import { dummy, type DummyState } from "./games/dummy.ts";
+import { type Ctx, type Result, seatLimits, type Settings } from "./games/types.ts";
 import { parseMessage } from "./messages.ts";
 import { RateLimit } from "./rate.ts";
 import { refuse } from "./refuse.ts";
@@ -25,8 +27,12 @@ const EXPIRY_MS = 30 * 60 * 1000;
 const JOIN_MS = 10 * 1000;
 const HOLD_MS = 60 * 1000;
 const CHAT_KEPT = 50;
+const ACTION_LIMIT = 20;
 
-const SEATS: Record<Exclude<Game, "truco">, number> = { chess: 2, sudoku: 4, garabato: 8 };
+const gameCtx: Ctx = {
+  now: () => Date.now(),
+  random: () => (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) / 2 ** 32,
+};
 
 // Kept on each socket so that identities survive hibernation.
 type Attachment = { socketId: string; playerId?: string };
@@ -44,6 +50,8 @@ type PlayerRow = {
 
 type Join = Extract<ClientMessage, { t: "join" }>["d"];
 type Moderate = Extract<ClientMessage, { t: "moderate" }>["d"];
+type Action = Extract<ClientMessage, { t: "action" }>["d"];
+type Limits = { chat?: RateLimit; action?: RateLimit };
 // A mark on a token, which outlives the player entry (adr/0017-moderation.md).
 type Sanction = "mute" | "kick";
 type Outgoing = ServerMessage extends infer M ? (M extends ServerMessage ? Omit<M, "v"> : never) : never;
@@ -53,8 +61,8 @@ function send(ws: WebSocket, message: Outgoing): void {
 }
 
 export class Room extends DurableObject<Env> {
-  // Chat limits by socket. Losing them in hibernation only resets the count.
-  private readonly limits = new Map<string, RateLimit>();
+  // Message limits by socket. Losing them in hibernation only resets the count.
+  private readonly limits = new Map<string, Limits>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -67,7 +75,7 @@ export class Room extends DurableObject<Env> {
     const { sql } = this.ctx.storage;
     sql.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
     const settings = JSON.stringify(game === "truco" ? { players: 2, target: 15 } : {});
-    const meta = { game, phase: "waiting", locked: "0", hostId: "", settings, hostKeyHash };
+    const meta = { game, phase: "waiting", locked: "0", hostId: "", settings, rev: "0", hostKeyHash };
     for (const [key, value] of Object.entries(meta)) this.setMeta(key, value);
     sql.exec(`CREATE TABLE players (
       id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, alias TEXT NOT NULL, pronouns TEXT NOT NULL,
@@ -76,6 +84,7 @@ export class Room extends DurableObject<Env> {
     sql.exec(`CREATE TABLE chat (
       seq INTEGER PRIMARY KEY, player_id TEXT NOT NULL, alias TEXT NOT NULL, text TEXT NOT NULL,
       ts INTEGER NOT NULL, kind TEXT NOT NULL)`);
+    sql.exec("CREATE TABLE game (id INTEGER PRIMARY KEY CHECK (id = 1), state_json TEXT NOT NULL)");
     // Every deadline lives in `timers`; the single alarm is set to the earliest.
     sql.exec("CREATE TABLE timers (name TEXT PRIMARY KEY, due_at INTEGER NOT NULL)");
     this.setTimer("expiry", EXPIRY_MS);
@@ -125,6 +134,14 @@ export class Room extends DurableObject<Env> {
         return this.settings(ws, message.d.locked);
       case "moderate":
         return this.moderate(ws, message.d);
+      case "start":
+        return this.start(ws);
+      case "action":
+        return this.action(ws, message.d);
+      case "rematch":
+        return this.rematch(ws);
+      case "backToRoom":
+        return this.backToRoom(ws);
       case "leave":
         return this.leave(ws);
     }
@@ -213,28 +230,162 @@ export class Room extends DurableObject<Env> {
     const me = players.find((player) => player.id === playerId);
     // The newcomer reads their own arrival in the history.
     if (!known && me) this.say("system", playerId, me.alias, copy.arrived(me.alias), ws);
-    send(ws, { t: "welcome", d: { playerId, token, room, players, chat: this.history() } });
+    const game = this.viewFor(playerId);
+    send(ws, { t: "welcome", d: { playerId, token, room, players, chat: this.history(), ...(game && { game }) } });
+    if (room.phase === "finished") send(ws, { t: "result", d: this.result() });
     if (becomesHost) this.broadcast({ t: "room", d: room }, ws);
     this.broadcast({ t: "players", d: players }, ws);
     await this.scheduleAlarm();
   }
 
   private async chat(ws: WebSocket, raw: string): Promise<void> {
-    const { socketId, playerId } = attachmentOf(ws);
-    const limit = this.limits.get(socketId) ?? new RateLimit(this.meta().get("game") === "garabato" ? 10 : 5);
-    this.limits.set(socketId, limit);
-    const verdict = limit.take(Date.now());
-    if (verdict === "refused") return send(ws, { t: "error", d: { code: "rate_limited" } });
-    if (verdict === "abuse") {
-      ws.close(4008);
-      // Do not wait for the other end to answer: it may never do so.
-      return this.dropped(ws);
-    }
+    const { playerId } = attachmentOf(ws);
+    const verdict = this.count(ws, "chat", this.meta().get("game") === "garabato" ? 10 : 5);
+    if (verdict !== "ok") return this.tooMany(ws, verdict);
     const text = cleanChat(raw);
     if (text === null) return send(ws, { t: "error", d: { code: "bad_message" } });
     const author = this.players().find((player) => player.id === playerId);
     if (author?.muted) return send(ws, { t: "error", d: { code: "muted" } });
     if (author) this.say("user", author.id, author.alias, text);
+  }
+
+  private count(ws: WebSocket, kind: keyof Limits, max: number): ReturnType<RateLimit["take"]> {
+    const { socketId } = attachmentOf(ws);
+    const limits = this.limits.get(socketId) ?? {};
+    this.limits.set(socketId, limits);
+    return (limits[kind] ??= new RateLimit(max)).take(Date.now());
+  }
+
+  private async tooMany(ws: WebSocket, verdict: "refused" | "abuse", actionId?: string): Promise<void> {
+    if (verdict === "refused") return send(ws, { t: "error", d: { code: "rate_limited", actionId } });
+    ws.close(4008);
+    // Do not wait for the other end to answer: it may never do so.
+    await this.dropped(ws);
+  }
+
+  private start(ws: WebSocket): void {
+    const meta = this.meta();
+    if (meta.get("hostId") !== attachmentOf(ws).playerId) return send(ws, { t: "error", d: { code: "not_host" } });
+    if (meta.get("phase") !== "waiting") return send(ws, { t: "error", d: { code: "illegal_action" } });
+    if (!this.deal()) send(ws, { t: "error", d: { code: "not_enough_players" } });
+  }
+
+  // Starts a match for the seated players who are connected. Returns false if they are too few.
+  private deal(): boolean {
+    const module = this.module();
+    const settings = this.gameSettings();
+    const players = this.players()
+      .flatMap(({ id, seat, connected }) => (seat !== null && connected ? [{ id, seat }] : []))
+      .sort((a, b) => a.seat - b.seat)
+      .map(({ id }) => id);
+    const { min, max } = module.seats(settings);
+    if (players.length < min || players.length > max) return false;
+
+    this.ctx.storage.sql.exec("DELETE FROM meta WHERE key IN ('result', 'rematch')");
+    this.setMeta("phase", "playing");
+    this.save(module.init(players, settings, gameCtx));
+    this.broadcast({ t: "room", d: this.state() });
+    this.sendViews();
+    return true;
+  }
+
+  private async action(ws: WebSocket, { id, rev, a }: Action): Promise<void> {
+    const verdict = this.count(ws, "action", ACTION_LIMIT);
+    if (verdict !== "ok") return this.tooMany(ws, verdict, id);
+    const refused = (code: "bad_message" | "illegal_action" | "not_your_turn" | "stale") =>
+      send(ws, { t: "error", d: { code, actionId: id } });
+
+    const meta = this.meta();
+    const state = this.gameState();
+    if (meta.get("phase") !== "playing" || !state) return refused("illegal_action");
+    const module = this.module();
+    const parsed = module.action.safeParse(a);
+    if (!parsed.success) return refused("bad_message");
+    // Turn based games refuse a move made on an old position.
+    if (meta.get("game") === "truco" || meta.get("game") === "chess") {
+      if (rev === undefined) return refused("bad_message");
+      if (rev !== Number(meta.get("rev"))) return refused("stale");
+    }
+    const outcome = module.apply(state, attachmentOf(ws).playerId ?? "", parsed.data, gameCtx);
+    if ("error" in outcome) return refused(outcome.error);
+
+    this.save(outcome.state);
+    if (outcome.finished) {
+      this.setMeta("phase", "finished");
+      this.setMeta("result", JSON.stringify(outcome.finished));
+    }
+    this.sendViews();
+    if (outcome.finished) {
+      this.broadcast({ t: "room", d: this.state() });
+      this.broadcast({ t: "result", d: outcome.finished });
+    }
+  }
+
+  // The next match starts once every seated player has asked for it.
+  private rematch(ws: WebSocket): void {
+    const meta = this.meta();
+    const seated = this.players().filter((player) => player.seat !== null);
+    const me = seated.find((player) => player.id === attachmentOf(ws).playerId);
+    if (meta.get("phase") !== "finished" || !me) return send(ws, { t: "error", d: { code: "illegal_action" } });
+
+    // Written only by this method.
+    const asked = new Set(JSON.parse(meta.get("rematch") ?? "[]") as string[]).add(me.id);
+    const playerIds = seated.filter((player) => asked.has(player.id)).map((player) => player.id);
+    this.setMeta("rematch", JSON.stringify(playerIds));
+    this.broadcast({ t: "event", d: { name: "rematch", data: { playerIds } } });
+    const ready = seated.every((player) => player.connected && asked.has(player.id));
+    if (ready && !this.deal()) send(ws, { t: "error", d: { code: "not_enough_players" } });
+  }
+
+  private backToRoom(ws: WebSocket): void {
+    const meta = this.meta();
+    if (meta.get("hostId") !== attachmentOf(ws).playerId) return send(ws, { t: "error", d: { code: "not_host" } });
+    if (meta.get("phase") !== "finished") return send(ws, { t: "error", d: { code: "illegal_action" } });
+    this.ctx.storage.sql.exec("DELETE FROM game");
+    this.ctx.storage.sql.exec("DELETE FROM meta WHERE key IN ('result', 'rematch')");
+    this.setMeta("phase", "waiting");
+    this.broadcast({ t: "room", d: this.state() });
+  }
+
+  // Every game runs the dummy until its real module exists (adr/0011-dummy-game.md).
+  private module() {
+    return dummy(this.meta().get("game") as Game); // written by init from a validated value
+  }
+
+  private gameSettings(): Settings {
+    return JSON.parse(this.meta().get("settings") ?? "{}") as Settings;
+  }
+
+  private gameState(): DummyState | undefined {
+    const row = this.ctx.storage.sql.exec<{ state_json: string }>("SELECT state_json FROM game").toArray()[0];
+    // Written only by `save`.
+    return row && (JSON.parse(row.state_json) as DummyState);
+  }
+
+  // Stores the state of the match and counts the change.
+  private save(state: DummyState): void {
+    this.ctx.storage.sql.exec("INSERT OR REPLACE INTO game (id, state_json) VALUES (1, ?)", JSON.stringify(state));
+    this.setMeta("rev", String(Number(this.meta().get("rev")) + 1));
+  }
+
+  // What one player may see of the match, if there is one.
+  private viewFor(playerId: string): { rev: number; view: unknown } | undefined {
+    const state = this.gameState();
+    return state && { rev: Number(this.meta().get("rev")), view: this.module().viewFor(state, playerId) };
+  }
+
+  // Views differ by player, so they are never broadcast.
+  private sendViews(): void {
+    for (const ws of this.openSockets()) {
+      const { playerId } = attachmentOf(ws);
+      const game = playerId === undefined ? undefined : this.viewFor(playerId);
+      if (game) send(ws, { t: "state", d: game });
+    }
+  }
+
+  private result(): Result {
+    // Written only when a match finishes.
+    return JSON.parse(this.meta().get("result") ?? "null") as Result;
   }
 
   private settings(ws: WebSocket, locked: boolean): void {
@@ -333,8 +484,7 @@ export class Room extends DurableObject<Env> {
     const meta = this.meta();
     const others = this.players();
     const game = meta.get("game") as Game; // written by init from a validated value
-    const settings = JSON.parse(meta.get("settings") ?? "{}") as { players?: number };
-    const seats = game === "truco" ? (settings.players ?? 2) : SEATS[game];
+    const seats = seatLimits(game, this.gameSettings()).max;
     const seat = Array.from({ length: seats }, (_, i) => i).find((i) => others.every((other) => other.seat !== i));
     const playerId = randomToken();
     this.ctx.storage.sql.exec(

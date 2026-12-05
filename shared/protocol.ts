@@ -44,7 +44,24 @@ export const chatLine = z.strictObject({
   ts: z.int(),
   kind: z.enum(["user", "system"]),
 });
-export const errorCode = z.enum(["bad_message", "not_joined", "rate_limited", "not_host", "illegal_action", "muted"]);
+export const errorCode = z.enum([
+  "bad_message",
+  "not_joined",
+  "rate_limited",
+  "not_host",
+  "illegal_action",
+  "muted",
+  "not_your_turn",
+  "stale",
+  "not_enough_players",
+]);
+// `view` depends on the game and on who receives it.
+export const gameView = z.strictObject({ rev: z.int().min(1), view: z.unknown() });
+export const gameResult = z.strictObject({
+  winnerIds: z.array(z.string()),
+  reason: z.string(),
+  scores: z.record(z.string(), z.number()),
+});
 
 const from = <T extends string, D extends z.ZodType>(t: T, d: D) =>
   z.strictObject({ v: z.literal(PROTOCOL_VERSION), t: z.literal(t), d });
@@ -58,12 +75,16 @@ export const serverMessage = z.discriminatedUnion("t", [
       room: roomState,
       players: z.array(player),
       chat: z.array(chatLine),
+      game: gameView.optional(),
     }),
   ),
   from("room", roomState),
   from("players", z.array(player)),
   from("chat", chatLine),
-  from("error", z.strictObject({ code: errorCode })),
+  from("state", gameView),
+  from("event", z.strictObject({ name: z.string(), data: z.unknown() })),
+  from("result", gameResult),
+  from("error", z.strictObject({ code: errorCode, actionId: z.string().optional() })),
 ]);
 
 export const clientMessage = z.discriminatedUnion("t", [
@@ -80,6 +101,11 @@ export const clientMessage = z.discriminatedUnion("t", [
   // Game settings arrive with the game tasks.
   from("settings", z.strictObject({ locked: z.boolean() })),
   from("moderate", z.strictObject({ playerId: z.string(), op: z.enum(["mute", "unmute", "kick"]) })),
+  from("start", z.strictObject({})),
+  // `a` is checked by the game module.
+  from("action", z.strictObject({ id: z.string().min(1).max(64), rev: z.int().optional(), a: z.unknown() })),
+  from("rematch", z.strictObject({})),
+  from("backToRoom", z.strictObject({})),
   from("leave", z.strictObject({})),
 ]);
 
