@@ -19,7 +19,7 @@
 | seat | `{seat: number \| null}` | waiting only; take a free seat or `null` to stand up |
 | signal | `{s}` | truco with 4 players, seated, during a hand; ids in `games/truco.md` |
 | start | `{}` | host |
-| action | `{id, rev?, a}` | `a` is game specific; `rev` required for truco and chess |
+| action | `{id, rev?, a}` | `id` 1-64 characters, echoed as `actionId` in its error; `a` is game specific; `rev` required for truco and chess |
 | draw | `{ops}` | garabato drawer only; has its own rate limit |
 | rematch | `{}` | all seated players must send it |
 | backToRoom | `{}` | host |
@@ -51,7 +51,15 @@ alias and pronouns sent are validated, then ignored), and any older connection o
 other token joins as a new player. Returning to a full room is refused with 4002 like any other connection
 (`adr/0015-reconnect-and-handover.md`).
 
-`rev` increases on every state change. Clients ignore older revisions.
+`rev` increases on every state change, also from one match to the next. Clients ignore older revisions.
+
+`start` (host, waiting) deals in the seated players who are connected. After each change every joined
+connection gets its own `state`; after the last one also `room` and `result`. `welcome.game` is `{rev, view}`
+while a match is playing or finished, and a `result` follows the `welcome` of a finished room. `rematch` (a
+seated player, after a result) is announced as `event {name: "rematch", data: {playerIds}}` with those who have
+asked; the next match starts when every seated player has asked and is connected. `backToRoom` (host, after a
+result) returns to waiting. A message that does not fit the phase gets `illegal_action`; a spectator's action
+too (`adr/0019-dummy-rules.md`).
 
 Joining takes the first free seat. Lowering `players` turns the extra seats into spectators.
 Truco settings: `{players: 2|4, target: 15|30}`. `start` with empty seats returns `not_enough_players`.

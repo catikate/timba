@@ -56,6 +56,7 @@ Secret: `IP_SALT`. Variable: `ALLOWED_ORIGINS`.
 ```ts
 interface GameModule<S, A, V, Cfg> {
   seats(cfg: Cfg): { min: number; max: number };   // truco: min = max = cfg.players
+  action: ZodType<A>;                              // checks `a` as it arrives
   init(players: PlayerId[], cfg: Cfg, ctx: Ctx): S;
   apply(s: S, by: PlayerId, a: A, ctx: Ctx): Outcome<S> | { error: ErrorCode };
   onTimer(s: S, name: string, ctx: Ctx): Outcome<S>;
