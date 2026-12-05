@@ -1,6 +1,6 @@
 # TIMBA
 
-A portfolio project: a queer-focused web app with online games (Argentine Truco, chess, co-op sudoku and a
+A project: a queer-focused web app with online games (Argentine Truco, chess, co-op sudoku and a
 draw-and-guess game) and room chat. No money, no betting, no accounts. The UI is in Rioplatense Spanish.
 
 It is also an example of building software with AI agents: behaviour is specified in `docs/`, rules for
