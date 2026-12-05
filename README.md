@@ -55,7 +55,10 @@ First deployed on 2026-12-03 to a `*.workers.dev` address (lobby and rules page)
   from an up-to-date `main`.
 - **Roll back:** `npx wrangler rollback`, or deploy the previous commit again.
 - **Quotas (free plan):** the figures are in `docs/architecture.md` and must be re-verified before launch.
-  When a daily limit is reached, calls fail until it resets. Rooms will answer with the code `quota`.
+  When a daily limit is reached, calls fail until it resets at 00:00 UTC. For Durable Object limits, creating
+  and looking up a room answer 503 `quota`, recognised by an undocumented error message
+  (`docs/adr/0018-quota.md`); anything already inside a room just fails. Over the Worker request limit,
+  Cloudflare answers instead of the site's code.
 
 ## Moderation and its gaps (planned for rooms)
 The host will be able to mute, kick and lock the room, and anyone can hide a person on their own screen.

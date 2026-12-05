@@ -3,8 +3,8 @@
 ## HTTP
 | Method | Path | Body | Response |
 |---|---|---|---|
-| POST | `/api/rooms` | `{game}` | 201 `{code, hostKey}`; 429; 503 `quota` |
-| GET | `/api/rooms/:code` | | 200 `{game, phase, players, max, locked}`; 404 |
+| POST | `/api/rooms` | `{game}` | 201 `{code, hostKey}`; 429; 503 `quota` or `unavailable` |
+| GET | `/api/rooms/:code` | | 200 `{game, phase, players, max, locked}`; 404; 503 `quota` |
 | GET | `/api/rooms/:code/ws` | upgrade | WebSocket |
 
 ## Envelope

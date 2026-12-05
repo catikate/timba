@@ -108,6 +108,8 @@ Use `ctx.acceptWebSocket`, `serializeAttachment({playerId})` (keep it small) and
 | Rows written / read per day | 100,000 / 5,000,000 |
 | Storage | 5 GB |
 Heavy work (sudoku generation) runs inside the Room, never in the Worker. Exceeding limits makes calls fail.
+Creating and looking up a room then answer 503 `quota` (`adr/0018-quota.md`). Over the Worker's own daily
+request limit our code does not run, so it cannot answer.
 
 ## Safety and privacy
 - Codes: 6 chars from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, crypto random, retry on collision.

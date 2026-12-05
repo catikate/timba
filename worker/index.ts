@@ -14,6 +14,18 @@ const json = (body: unknown, status = 200): Response =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const failure = (error: string, status: number): Response => json({ error }, status);
 
+// Cloudflare documents no way to recognise a free-plan limit; this is how users report it (adr/0018-quota.md).
+const QUOTA_MESSAGE = "Exceeded allowed";
+
+async function orQuota(response: Promise<Response>): Promise<Response> {
+  try {
+    return await response;
+  } catch (error) {
+    if (error instanceof Error && error.message.includes(QUOTA_MESSAGE)) return failure("quota", 503);
+    throw error;
+  }
+}
+
 async function readJson(request: Request): Promise<unknown> {
   const text = await request.text();
   if (new TextEncoder().encode(text).length > MAX_BODY_BYTES) return undefined;
@@ -64,10 +76,10 @@ async function socket(request: Request, code: string, env: Env): Promise<Respons
 export default {
   async fetch(request, env): Promise<Response> {
     const { pathname } = new URL(request.url);
-    if (request.method === "POST" && pathname === "/api/rooms") return create(request, env);
+    if (request.method === "POST" && pathname === "/api/rooms") return orQuota(create(request, env));
     const [, code, suffix] = /^\/api\/rooms\/([^/]+?)(\/ws)?$/.exec(pathname) ?? [];
     if (request.method === "GET" && code !== undefined) {
-      return suffix ? socket(request, code, env) : lookup(code, env);
+      return suffix ? socket(request, code, env) : orQuota(lookup(code, env));
     }
     return failure("not_found", 404);
   },
