@@ -9,4 +9,7 @@ hidden state, result and rematch. Rules: `../adr/0019-dummy-rules.md`.
 - Whoever reaches 10 wins: result `reason: "target"`, `scores` 1 for the winner and 0 for the others.
 - Each player is given a random six digit `secret` that has no effect. Only its owner may receive it.
 - View: `{count, target: 10, players, turn, winner, secret}`; `secret` is null for spectators.
+- Leaving (also by claim): standing in for truco or chess, the other side wins, partners sitting opposite.
+  Standing in for sudoku or garabato, the player is taken out and the others go on; the turn passes if it was
+  theirs. The view shows the position; who won is in the result.
 - `rev` is required while it stands in for truco or chess, as it will be for them.

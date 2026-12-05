@@ -105,6 +105,7 @@ export const clientMessage = z.discriminatedUnion("t", [
   // `a` is checked by the game module.
   from("action", z.strictObject({ id: z.string().min(1).max(64), rev: z.int().optional(), a: z.unknown() })),
   from("rematch", z.strictObject({})),
+  from("claim", z.strictObject({})),
   from("backToRoom", z.strictObject({})),
   from("leave", z.strictObject({})),
 ]);
