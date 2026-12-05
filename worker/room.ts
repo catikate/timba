@@ -39,9 +39,13 @@ type PlayerRow = {
   pronouns: string;
   role: Player["role"];
   seat: number | null;
+  muted: number;
 };
 
 type Join = Extract<ClientMessage, { t: "join" }>["d"];
+type Moderate = Extract<ClientMessage, { t: "moderate" }>["d"];
+// A mark on a token, which outlives the player entry (adr/0017-moderation.md).
+type Sanction = "mute" | "kick";
 type Outgoing = ServerMessage extends infer M ? (M extends ServerMessage ? Omit<M, "v"> : never) : never;
 
 function send(ws: WebSocket, message: Outgoing): void {
@@ -67,8 +71,8 @@ export class Room extends DurableObject<Env> {
     for (const [key, value] of Object.entries(meta)) this.setMeta(key, value);
     sql.exec(`CREATE TABLE players (
       id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, alias TEXT NOT NULL, pronouns TEXT NOT NULL,
-      role TEXT NOT NULL, seat INTEGER, joined_at INTEGER NOT NULL, left_at INTEGER,
-      kicked INTEGER NOT NULL DEFAULT 0)`);
+      role TEXT NOT NULL, seat INTEGER, joined_at INTEGER NOT NULL, left_at INTEGER)`);
+    sql.exec("CREATE TABLE sanctions (token_hash TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY (token_hash, kind))");
     sql.exec(`CREATE TABLE chat (
       seq INTEGER PRIMARY KEY, player_id TEXT NOT NULL, alias TEXT NOT NULL, text TEXT NOT NULL,
       ts INTEGER NOT NULL, kind TEXT NOT NULL)`);
@@ -114,8 +118,16 @@ export class Room extends DurableObject<Env> {
     if (message === "bad_message") return send(ws, { t: "error", d: { code: "bad_message" } });
     if (message.t === "join") return this.join(ws, message.d);
     if (!attachmentOf(ws).playerId) return send(ws, { t: "error", d: { code: "not_joined" } });
-    if (message.t === "chat") return this.chat(ws, message.d.text);
-    return this.leave(ws);
+    switch (message.t) {
+      case "chat":
+        return this.chat(ws, message.d.text);
+      case "settings":
+        return this.settings(ws, message.d.locked);
+      case "moderate":
+        return this.moderate(ws, message.d);
+      case "leave":
+        return this.leave(ws);
+    }
   }
 
   override async webSocketClose(ws: WebSocket): Promise<void> {
@@ -171,10 +183,15 @@ export class Room extends DurableObject<Env> {
     const { socketId, playerId: joined } = attachmentOf(ws);
     if (joined) return send(ws, { t: "error", d: { code: "bad_message" } });
 
+    if (returningHash !== null && this.sanctioned(returningHash, "kick")) return this.turnAway(ws, 4000);
     const known = returningHash === null ? undefined : this.playerByToken(returningHash);
+    // A locked room only takes back the players it still holds.
+    if (!known && this.meta().get("locked") === "1") return this.turnAway(ws, 4002);
+    // A muted token is kept, or leaving and joining again would lift the mute.
+    const keptHash = known || (returningHash !== null && this.sanctioned(returningHash, "mute")) ? returningHash : null;
     // A returning player keeps the stored name and seat.
-    const playerId = known ?? this.addPlayer(alias, pronouns, freshHash);
-    const token = known && data.token ? data.token : freshToken;
+    const playerId = known ?? this.addPlayer(alias, pronouns, keptHash ?? freshHash);
+    const token = keptHash && data.token ? data.token : freshToken;
     if (known) this.takeOver(known);
 
     const meta = this.meta();
@@ -216,7 +233,70 @@ export class Room extends DurableObject<Env> {
     const text = cleanChat(raw);
     if (text === null) return send(ws, { t: "error", d: { code: "bad_message" } });
     const author = this.players().find((player) => player.id === playerId);
+    if (author?.muted) return send(ws, { t: "error", d: { code: "muted" } });
     if (author) this.say("user", author.id, author.alias, text);
+  }
+
+  private settings(ws: WebSocket, locked: boolean): void {
+    const meta = this.meta();
+    if (meta.get("hostId") !== attachmentOf(ws).playerId) return send(ws, { t: "error", d: { code: "not_host" } });
+    if (meta.get("phase") !== "waiting") return send(ws, { t: "error", d: { code: "illegal_action" } });
+    this.setMeta("locked", locked ? "1" : "0");
+    this.broadcast({ t: "room", d: this.state() });
+  }
+
+  private async moderate(ws: WebSocket, { playerId, op }: Moderate): Promise<void> {
+    const { playerId: by } = attachmentOf(ws);
+    if (this.meta().get("hostId") !== by) return send(ws, { t: "error", d: { code: "not_host" } });
+    const tokenHash = playerId === by ? undefined : this.tokenHashOf(playerId);
+    if (tokenHash === undefined) return send(ws, { t: "error", d: { code: "bad_message" } });
+
+    if (op === "kick") {
+      this.sanction(tokenHash, "kick");
+      this.disconnect(playerId, 4000);
+      this.remove(playerId, undefined, copy.kicked);
+      return this.scheduleAlarm();
+    }
+    if (op === "mute") this.sanction(tokenHash, "mute");
+    else this.unmute(tokenHash);
+    this.broadcast({ t: "players", d: this.players() });
+  }
+
+  // Refuses a join: the socket was accepted before the room could know who was asking.
+  private async turnAway(ws: WebSocket, code: 4000 | 4002): Promise<void> {
+    this.clearTimer(`join:${attachmentOf(ws).socketId}`);
+    ws.close(code);
+    await this.scheduleAlarm();
+  }
+
+  // Closes every connection of a player. The player is forgotten first, so that closing is not a drop.
+  private disconnect(playerId: string, code: 4000 | 4003): void {
+    for (const ws of this.ctx.getWebSockets()) {
+      const { socketId, playerId: owner } = attachmentOf(ws);
+      if (owner !== playerId) continue;
+      ws.serializeAttachment({ socketId } satisfies Attachment);
+      this.limits.delete(socketId);
+      if (ws.readyState === WebSocket.OPEN) ws.close(code);
+    }
+  }
+
+  private sanction(tokenHash: string, kind: Sanction): void {
+    this.ctx.storage.sql.exec("INSERT OR IGNORE INTO sanctions (token_hash, kind) VALUES (?, ?)", tokenHash, kind);
+  }
+
+  private sanctioned(tokenHash: string, kind: Sanction): boolean {
+    const { sql } = this.ctx.storage;
+    return sql.exec("SELECT 1 FROM sanctions WHERE token_hash = ? AND kind = ?", tokenHash, kind).toArray().length > 0;
+  }
+
+  private unmute(tokenHash: string): void {
+    this.ctx.storage.sql.exec("DELETE FROM sanctions WHERE token_hash = ? AND kind = 'mute'", tokenHash);
+  }
+
+  private tokenHashOf(playerId: string): string | undefined {
+    return this.ctx.storage.sql
+      .exec<{ token_hash: string }>("SELECT token_hash FROM players WHERE id = ?", playerId)
+      .toArray()[0]?.token_hash;
   }
 
   // Stores a line, drops the oldest ones and tells the room. Message text is never logged.
@@ -271,18 +351,15 @@ export class Room extends DurableObject<Env> {
 
   // The player has a new connection: close any older one and cancel their removal.
   private takeOver(playerId: string): void {
-    for (const ws of this.ctx.getWebSockets()) {
-      const { socketId, playerId: owner } = attachmentOf(ws);
-      if (owner !== playerId) continue;
-      // Forget the player first, so that this socket closing does not count as them dropping.
-      ws.serializeAttachment({ socketId } satisfies Attachment);
-      if (ws.readyState === WebSocket.OPEN) ws.close(4003);
-    }
+    this.disconnect(playerId, 4003);
     this.ctx.storage.sql.exec("UPDATE players SET left_at = NULL WHERE id = ?", playerId);
     this.clearTimer(`leave:${playerId}`);
   }
 
+  // The host is never muted: they could lift it themselves anyway.
   private makeHost(playerId: string): void {
+    const tokenHash = this.tokenHashOf(playerId);
+    if (tokenHash !== undefined) this.unmute(tokenHash);
     this.ctx.storage.sql.exec("UPDATE players SET role = 'host' WHERE id = ?", playerId);
     this.setMeta("hostId", playerId);
   }
@@ -316,19 +393,23 @@ export class Room extends DurableObject<Env> {
     await this.scheduleAlarm();
   }
 
-  private remove(playerId: string, leaving?: WebSocket): void {
+  private remove(playerId: string, leaving?: WebSocket, farewell: (alias: string) => string = copy.left): void {
     const gone = this.players(leaving).find((player) => player.id === playerId);
     this.ctx.storage.sql.exec("DELETE FROM players WHERE id = ?", playerId);
     this.clearTimer(`leave:${playerId}`);
-    if (gone) this.say("system", playerId, gone.alias, copy.left(gone.alias), leaving);
+    if (gone) this.say("system", playerId, gone.alias, farewell(gone.alias), leaving);
     if (this.meta().get("hostId") === playerId) {
-      // The role passes to the earliest joiner who is connected, if any.
-      const next = this.players(leaving).find((player) => player.connected);
+      // The role passes to the earliest joiner who is connected, preferring one who is not muted.
+      const online = this.players(leaving).filter((player) => player.connected);
+      const next = online.find((player) => !player.muted) ?? online[0];
       if (next) this.makeHost(next.id);
       else this.setMeta("hostId", "");
       this.broadcast({ t: "room", d: this.state() }, leaving);
     }
-    this.broadcast({ t: "players", d: this.players(leaving) }, leaving);
+    const left = this.players(leaving);
+    // Nobody could ever enter a locked room with no players.
+    if (left.length === 0) this.setMeta("locked", "0");
+    this.broadcast({ t: "players", d: left }, leaving);
   }
 
   private expireIfEmpty(leaving: WebSocket): void {
@@ -349,9 +430,13 @@ export class Room extends DurableObject<Env> {
   private players(leaving?: WebSocket): Player[] {
     const connected = new Set(this.openSockets().filter((ws) => ws !== leaving).map((ws) => attachmentOf(ws).playerId));
     return this.ctx.storage.sql
-      .exec<PlayerRow>("SELECT id, alias, pronouns, role, seat FROM players ORDER BY joined_at, rowid")
+      .exec<PlayerRow>(
+        `SELECT id, alias, pronouns, role, seat, EXISTS (
+          SELECT 1 FROM sanctions WHERE sanctions.token_hash = players.token_hash AND kind = 'mute') AS muted
+        FROM players ORDER BY joined_at, rowid`,
+      )
       .toArray()
-      .map((row) => ({ ...row, connected: connected.has(row.id), muted: false }));
+      .map((row) => ({ ...row, connected: connected.has(row.id), muted: row.muted === 1 }));
   }
 
   private openSockets(): WebSocket[] {

@@ -44,7 +44,7 @@ export const chatLine = z.strictObject({
   ts: z.int(),
   kind: z.enum(["user", "system"]),
 });
-export const errorCode = z.enum(["bad_message", "not_joined", "rate_limited"]);
+export const errorCode = z.enum(["bad_message", "not_joined", "rate_limited", "not_host", "illegal_action", "muted"]);
 
 const from = <T extends string, D extends z.ZodType>(t: T, d: D) =>
   z.strictObject({ v: z.literal(PROTOCOL_VERSION), t: z.literal(t), d });
@@ -77,6 +77,9 @@ export const clientMessage = z.discriminatedUnion("t", [
     }),
   ),
   from("chat", z.strictObject({ text: z.string() })),
+  // Game settings arrive with the game tasks.
+  from("settings", z.strictObject({ locked: z.boolean() })),
+  from("moderate", z.strictObject({ playerId: z.string(), op: z.enum(["mute", "unmute", "kick"]) })),
   from("leave", z.strictObject({})),
 ]);
 

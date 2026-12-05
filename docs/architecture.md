@@ -73,9 +73,11 @@ type Outcome<S> = { state: S; timers?: TimerOp[]; events?: GameEvent[]; finished
 - A dropped connection keeps its player and seat for 60 s, in any phase.
 - Players per game: truco 2 or 4 (room setting, all seats filled to start), chess 2, sudoku 1-4,
   garabato 3-8. Others spectate.
-- Host starts the game, edits settings, locks the room, mutes and kicks.
+- Host starts the game, edits settings, locks the room, mutes and kicks. A locked room still takes back the
+  players it holds, and unlocks when it has none. The host is never muted (`adr/0017-moderation.md`).
 - Host disconnected for 60 s, or leaving: the role passes to the connected player who joined first. If nobody is
-  connected, the next to join or return takes it (`adr/0015-reconnect-and-handover.md`).
+  connected, the next to join or return takes it (`adr/0015-reconnect-and-handover.md`). A muted player takes
+  the role only if nobody unmuted is connected.
 - Disconnect during a game: seat held 60 s. Then in truco and chess the opposing side may claim the match;
   garabato skips the turn; sudoku continues. Leaving on purpose forfeits truco and chess.
 - Until its real module exists, each game runs the phase 2 dummy module (`adr/0011-dummy-game.md`).
@@ -83,7 +85,8 @@ type Outcome<S> = { state: S; timers?: TimerOp[]; events?: GameEvent[]; finished
 
 ## Storage (SQLite in the Room)
 - `meta(key, value)`: game, phase, settings, locked, hostId, rev
-- `players(id, token_hash, alias, pronouns, role, seat, joined_at, left_at, kicked)`
+- `players(id, token_hash, alias, pronouns, role, seat, joined_at, left_at)`
+- `sanctions(token_hash, kind)`: `mute` or `kick`; outlives the player entry
 - `game(id=1, state_json)`
 - `chat(seq, player_id, alias, text, ts, kind)`: keep last 50
 - `strokes(seq, turn, data)`: garabato only, cleared each turn
