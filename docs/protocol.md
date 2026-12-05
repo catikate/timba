@@ -44,7 +44,8 @@ Personal "hide this person" is client-side only and sends nothing.
 
 `role` in `players` is `"host"` or `"guest"`; a spectator is anyone with `seat: null`. `hostKey` works once.
 A connection that drops keeps its player and seat, with `connected: false`, for 60 s; `leave` removes them at
-once (`adr/0014-joining.md`).
+once (`adr/0014-joining.md`). The exception is a player of a running truco or chess match, who stays until the
+match ends (`adr/0019-dummy-rules.md`).
 
 A `join` with the `token` of a player still in the room resumes that player: same id, seat, name and token (the
 alias and pronouns sent are validated, then ignored), and any older connection of theirs closes with 4003. Any
@@ -60,6 +61,11 @@ seated player, after a result) is announced as `event {name: "rematch", data: {p
 asked; the next match starts when every seated player has asked and is connected. `backToRoom` (host, after a
 result) returns to waiting. A message that does not fit the phase gets `illegal_action`; a spectator's action
 too (`adr/0019-dummy-rules.md`).
+
+`claim` is accepted from a player of a running truco or chess match once someone on the other side has been
+gone for 60 s; otherwise `illegal_action`. Besides the dummy's own `target`, `result.reason` is `abandonment`
+(a leave, a claim, or nobody left to play) or `cancelled` (the host kicked a truco or chess player mid-match);
+a match nobody wins has empty `winnerIds` and `scores`.
 
 Joining takes the first free seat. Lowering `players` turns the extra seats into spectators.
 Truco settings: `{players: 2|4, target: 15|30}`. `start` with empty seats returns `not_enough_players`.

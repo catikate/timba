@@ -1,6 +1,6 @@
 # 0014: Joining, dropped connections and defaults
 
-Date: 2026-12-04. Status: accepted.
+Date: 2026-12-04. Status: accepted; the 60 s removal is amended by `0019-dummy-rules.md` for running matches.
 
 ## Context
 The specs hold a seat for 60 s during a game but say nothing about the waiting room, set no deadline for a

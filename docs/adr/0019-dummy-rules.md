@@ -13,8 +13,8 @@ Owner decisions:
 - During a truco or chess match, a player gone for 60 s keeps their seat until the opponent claims or they
   return. This amends ADR 0014. Sudoku and garabato remove them and play on.
 - A host kicking a seated truco or chess player mid-match ends it with no winner.
-
-The last two are not built yet: they belong to the change about leaving during a match.
+- A match with no player left to finish it ends with no winner: the last sudoku or garabato player removed, or
+  every truco or chess player gone for 60 s.
 
 Agent defaults, to confirm:
 - `start` deals in seated players who are connected.
@@ -23,12 +23,16 @@ Agent defaults, to confirm:
 - A rematch waits while a seated player is disconnected. Nothing retries it by itself: if that player is then
   removed, someone has to ask again.
 - Action ids are 1 to 64 characters. Actions refused by the rules count toward the 20 per 5 s limit.
-- The contract's `onTimer` and `onLeave` are added when something uses them.
+- The contract's `onTimer` is added when something uses it.
+- A host who stays seated after dropping still hands the role over at 60 s.
+- When a match ends, players whose 60 s are over are removed, with the usual chat line.
+- A sudoku or garabato player who is kicked is taken out and the match goes on, even garabato below 3.
+- Nothing tells clients that a claim has become possible.
 
 ## Consequences
-Until the next change, a player who is removed in the middle of a match stays in it: if the turn is theirs,
-the match cannot end and the room cannot go back to waiting. Each action writes two rows.
+Both chess players losing their connection for a minute ends the match. A claim button needs the client to time
+the opponent's absence, or a new announcement. Each action writes two rows.
 
 ## How to reverse
 Rules are in `worker/games/dummy.ts`; the flow is `start`, `action`, `rematch` and `backToRoom` in
-`worker/room.ts`.
+`worker/room.ts`, and leaving is `holdExpired`, `withdraw` and `claim`.

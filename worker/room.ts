@@ -17,7 +17,7 @@ import {
 import { chat as copy } from "../src/i18n/es-AR.ts";
 import { randomToken, sha256Hex } from "./codes.ts";
 import { dummy, type DummyState } from "./games/dummy.ts";
-import { type Ctx, type Result, seatLimits, type Settings } from "./games/types.ts";
+import { type Ctx, decidedByLeaving, type Outcome, type Result, seatLimits, type Settings } from "./games/types.ts";
 import { parseMessage } from "./messages.ts";
 import { RateLimit } from "./rate.ts";
 import { refuse } from "./refuse.ts";
@@ -142,6 +142,8 @@ export class Room extends DurableObject<Env> {
         return this.rematch(ws);
       case "backToRoom":
         return this.backToRoom(ws);
+      case "claim":
+        return this.claim(ws);
       case "leave":
         return this.leave(ws);
     }
@@ -179,7 +181,7 @@ export class Room extends DurableObject<Env> {
       if (kind === "join") {
         for (const ws of this.ctx.getWebSockets(id)) if (!attachmentOf(ws).playerId) ws.close(1008);
       } else if (kind === "leave" && !this.players().some((player) => player.id === id && player.connected)) {
-        this.remove(id);
+        this.holdExpired(id);
       }
     }
     await this.scheduleAlarm();
@@ -283,6 +285,7 @@ export class Room extends DurableObject<Env> {
 
     this.ctx.storage.sql.exec("DELETE FROM meta WHERE key IN ('result', 'rematch')");
     this.setMeta("phase", "playing");
+    this.setMeta("match", JSON.stringify(players));
     this.save(module.init(players, settings, gameCtx));
     this.broadcast({ t: "room", d: this.state() });
     this.sendViews();
@@ -308,17 +311,83 @@ export class Room extends DurableObject<Env> {
     }
     const outcome = module.apply(state, attachmentOf(ws).playerId ?? "", parsed.data, gameCtx);
     if ("error" in outcome) return refused(outcome.error);
+    this.advance(outcome);
+  }
 
-    this.save(outcome.state);
-    if (outcome.finished) {
+  // Stores what a change did to the match and tells the room.
+  private advance({ state, finished }: Outcome<DummyState>): void {
+    this.save(state);
+    if (finished) {
       this.setMeta("phase", "finished");
-      this.setMeta("result", JSON.stringify(outcome.finished));
+      this.setMeta("result", JSON.stringify(finished));
     }
     this.sendViews();
-    if (outcome.finished) {
+    if (finished) {
       this.broadcast({ t: "room", d: this.state() });
-      this.broadcast({ t: "result", d: outcome.finished });
+      this.broadcast({ t: "result", d: finished });
+      // Seats that were kept only for the match are freed.
+      for (const id of this.goneIds()) this.remove(id);
     }
+  }
+
+  // Ends the match without a winner.
+  private abandon(reason: "abandonment" | "cancelled"): void {
+    const state = this.gameState();
+    if (state) this.advance({ state, finished: { winnerIds: [], reason, scores: {} } });
+  }
+
+  // The 60 s a dropped player is held are over.
+  private holdExpired(playerId: string): void {
+    if (!this.keepsSeat(playerId)) {
+      this.remove(playerId);
+      return this.withdraw(playerId);
+    }
+    if (this.meta().get("hostId") === playerId) {
+      this.handOver();
+      this.broadcast({ t: "players", d: this.players() });
+    }
+    // With every player of the match gone, nobody could claim it.
+    const gone = this.goneIds();
+    if (this.matchIds().every((id) => gone.has(id))) this.abandon("abandonment");
+  }
+
+  // A dropped player of a running truco or chess match stays until it ends (adr/0019-dummy-rules.md).
+  private keepsSeat(playerId: string): boolean {
+    return this.meta().get("phase") === "playing" && decidedByLeaving(this.game()) && this.matchIds().includes(playerId);
+  }
+
+  // Takes a player who has been removed from the room out of the match too.
+  private withdraw(playerId: string, kicked = false): void {
+    const state = this.gameState();
+    if (this.meta().get("phase") !== "playing" || !state || !this.matchIds().includes(playerId)) return;
+    // The host may be the opponent of whoever they kick, so that wins nothing.
+    if (kicked && decidedByLeaving(this.game())) return this.abandon("cancelled");
+    this.advance(this.module().onLeave(state, playerId, gameCtx));
+  }
+
+  private claim(ws: WebSocket): void {
+    const match = this.matchIds();
+    const mine = match.indexOf(attachmentOf(ws).playerId ?? "");
+    const gone = this.goneIds();
+    const rival = mine < 0 ? undefined : match.find((id, i) => i % 2 !== mine % 2 && gone.has(id));
+    const state = this.gameState();
+    if (!rival || !state || !this.keepsSeat(rival)) return send(ws, { t: "error", d: { code: "illegal_action" } });
+    this.advance(this.module().onLeave(state, rival, gameCtx));
+  }
+
+  // The players dealt into the current match, in seat order.
+  private matchIds(): string[] {
+    // Written only by `deal`.
+    return JSON.parse(this.meta().get("match") ?? "[]") as string[];
+  }
+
+  // Dropped players whose 60 s are over.
+  private goneIds(): Set<string> {
+    const rows = this.ctx.storage.sql.exec<{ id: string }>(
+      `SELECT id FROM players WHERE left_at IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM timers WHERE name = 'leave:' || players.id)`,
+    );
+    return new Set(rows.toArray().map((row) => row.id));
   }
 
   // The next match starts once every seated player has asked for it.
@@ -342,14 +411,18 @@ export class Room extends DurableObject<Env> {
     if (meta.get("hostId") !== attachmentOf(ws).playerId) return send(ws, { t: "error", d: { code: "not_host" } });
     if (meta.get("phase") !== "finished") return send(ws, { t: "error", d: { code: "illegal_action" } });
     this.ctx.storage.sql.exec("DELETE FROM game");
-    this.ctx.storage.sql.exec("DELETE FROM meta WHERE key IN ('result', 'rematch')");
+    this.ctx.storage.sql.exec("DELETE FROM meta WHERE key IN ('result', 'rematch', 'match')");
     this.setMeta("phase", "waiting");
     this.broadcast({ t: "room", d: this.state() });
   }
 
   // Every game runs the dummy until its real module exists (adr/0011-dummy-game.md).
   private module() {
-    return dummy(this.meta().get("game") as Game); // written by init from a validated value
+    return dummy(this.game());
+  }
+
+  private game(): Game {
+    return this.meta().get("game") as Game; // written by init from a validated value
   }
 
   private gameSettings(): Settings {
@@ -406,6 +479,7 @@ export class Room extends DurableObject<Env> {
       this.sanction(tokenHash, "kick");
       this.disconnect(playerId, 4000);
       this.remove(playerId, undefined, copy.kicked);
+      this.withdraw(playerId, true);
       return this.scheduleAlarm();
     }
     if (op === "mute") this.sanction(tokenHash, "mute");
@@ -521,6 +595,7 @@ export class Room extends DurableObject<Env> {
     this.limits.delete(socketId);
     ws.close(1000);
     this.remove(playerId, ws);
+    this.withdraw(playerId);
     this.expireIfEmpty(ws);
     await this.scheduleAlarm();
   }
@@ -548,18 +623,22 @@ export class Room extends DurableObject<Env> {
     this.ctx.storage.sql.exec("DELETE FROM players WHERE id = ?", playerId);
     this.clearTimer(`leave:${playerId}`);
     if (gone) this.say("system", playerId, gone.alias, farewell(gone.alias), leaving);
-    if (this.meta().get("hostId") === playerId) {
-      // The role passes to the earliest joiner who is connected, preferring one who is not muted.
-      const online = this.players(leaving).filter((player) => player.connected);
-      const next = online.find((player) => !player.muted) ?? online[0];
-      if (next) this.makeHost(next.id);
-      else this.setMeta("hostId", "");
-      this.broadcast({ t: "room", d: this.state() }, leaving);
-    }
+    if (this.meta().get("hostId") === playerId) this.handOver(leaving);
     const left = this.players(leaving);
     // Nobody could ever enter a locked room with no players.
     if (left.length === 0) this.setMeta("locked", "0");
     this.broadcast({ t: "players", d: left }, leaving);
+  }
+
+  // The role passes to the earliest joiner who is connected, preferring one who is not muted.
+  private handOver(leaving?: WebSocket): void {
+    // A host who dropped mid-match is still in the room.
+    this.ctx.storage.sql.exec("UPDATE players SET role = 'guest' WHERE role = 'host'");
+    const online = this.players(leaving).filter((player) => player.connected);
+    const next = online.find((player) => !player.muted) ?? online[0];
+    if (next) this.makeHost(next.id);
+    else this.setMeta("hostId", "");
+    this.broadcast({ t: "room", d: this.state() }, leaving);
   }
 
   private expireIfEmpty(leaving: WebSocket): void {

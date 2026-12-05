@@ -16,9 +16,14 @@ export interface GameModule<S, A, V> {
   action: z.ZodType<A>;
   init(players: PlayerId[], cfg: Settings, ctx: Ctx): S;
   apply(s: S, by: PlayerId, a: A, ctx: Ctx): Outcome<S> | Refusal;
+  // A player of the match is out of it for good.
+  onLeave(s: S, who: PlayerId, ctx: Ctx): Outcome<S>;
   // `viewer` is null or someone not playing for a spectator.
   viewFor(s: S, viewer: PlayerId | null): V;
 }
+
+// In these games one side cannot play on alone: leaving loses, and a dropped player keeps the seat.
+export const decidedByLeaving = (game: Game): boolean => game === "truco" || game === "chess";
 
 export function seatLimits(game: Game, cfg: Settings): Seats {
   if (game === "truco") return { min: cfg.players ?? 2, max: cfg.players ?? 2 };
