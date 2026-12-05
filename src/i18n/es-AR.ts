@@ -114,4 +114,5 @@ export const rules = {
 export const chat = {
   arrived: (alias: string) => `${alias} entró a la sala`,
   left: (alias: string) => `${alias} se fue de la sala`,
+  kicked: (alias: string) => `Sacaron a ${alias} de la sala`,
 };

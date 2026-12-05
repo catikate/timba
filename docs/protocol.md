@@ -56,11 +56,18 @@ other token joins as a new player. Returning to a full room is refused with 4002
 Joining takes the first free seat. Lowering `players` turns the extra seats into spectators.
 Truco settings: `{players: 2|4, target: 15|30}`. `start` with empty seats returns `not_enough_players`.
 
+`moderate` and `settings` from anyone but the host get `not_host`. `settings` outside the waiting room gets
+`illegal_action`; until the game tasks it carries only `locked`. `moderate` naming the sender or a player who is
+not in the room gets `bad_message`. A muted player's `chat` gets `muted`; mute lasts for as long as their token
+does, even after they leave. `kick` removes the player at once and closes their connections with 4000, as does
+any later `join` with their token. A locked room closes a `join` with 4002 unless its token belongs to a player
+still in the room; the lock clears when the last player is removed (`adr/0017-moderation.md`).
+
 `chat` goes to everyone in the room, the sender included. `welcome.chat` holds the last 50 lines, oldest first.
-`seq` increases with each line. A `system` line is written by the room when someone arrives or is removed; its
-`playerId` and `alias` are that person's. Text is cleaned before it is stored; empty or over 300 characters gets
-`bad_message`. Over the limit gets `rate_limited`; the 20th refusal within a minute closes with 4008
-(`adr/0016-chat.md`).
+`seq` increases with each line. A `system` line is written by the room when someone arrives, is removed or is
+kicked; its `playerId` and `alias` are that person's. Text is cleaned before it is stored; empty or over 300
+characters gets `bad_message`. Over the limit gets `rate_limited`; the 20th refusal within a minute closes with
+4008 (`adr/0016-chat.md`).
 
 ## Error codes
 `bad_message, seat_taken, not_joined, rate_limited, not_host, not_your_turn, illegal_action, stale, not_enough_players, muted, quota`
